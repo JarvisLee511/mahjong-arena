@@ -1,17 +1,16 @@
 /* ============================================================
    Mahjong Arena — 角色系統(明星三缺一式)。
    三位原創台味角色綁 AI 座位:個性台詞庫(講話泡泡)+ 表情狀態。
-   台詞由事件觸發(碰/槓/吃/胡/放槍/閒聊/催促),表情登記在
-   seatMoods,由 renderOpp 重繪時掛回頭像(徽章動畫自行淡出,
-   所以中途重繪也不會殘留)。
+   台詞由事件觸發(碰/槓/吃/胡/放槍/閒聊/催促)。表情登記在 seatMoods,
+   畫面重畫時由 busts.js 換成對應的臉(normal/happy/angry/smug/think)。
    ============================================================ */
 (function (root) {
   'use strict';
 
-  // avatar = assets/avatars/a{n}.svg;lines 各事件至少 4 句,隨機抽
+  // bust = busts.js 裡的人物;lines 各事件至少 4 句,隨機抽
   const CHARS = {
     '阿明': {
-      avatar: 4, // 油頭夾克 — 夜市小混混,囂張嘴砲
+      bust: 'ming', // 油頭夾克 — 夜市小混混,囂張嘴砲
       lines: {
         pung: ['碰!嘸好意思齁', '碰啦!這張我等很久了', '碰!哩是咧餵我喔', '碰!謝謝招待~'],
         kong: ['槓!爽啦!', '開槓!今晚吃好料', '槓落去!怕了吧', '槓!手氣正燒欸'],
@@ -27,7 +26,7 @@
       },
     },
     '秀蓮': {
-      avatar: 1, // 洋裝耳環 — 檳榔攤西施,撒嬌帶刺
+      bust: 'lian', // 洋裝耳環 — 檳榔攤西施,撒嬌帶刺
       lines: {
         pung: ['碰~歹勢捏', '哎唷,碰!', '人家剛好有一對嘛,碰!', '碰!不要瞪人家啦'],
         kong: ['槓!嘻嘻,運氣好', '哎唷喂,開槓了啦', '槓~人家也嚇一跳', '槓!今天有拜拜齁'],
@@ -43,7 +42,7 @@
       },
     },
     '土豆伯': {
-      avatar: 5, // 禿頭阿伯 — 廟口老江湖,慢條斯理俚語王
+      bust: 'bo', // 禿頭阿伯 — 廟口老江湖,慢條斯理俚語王
       lines: {
         pung: ['碰。少年仔,嫩', '碰!呷老才知味', '碰~這叫薑是老的辣', '碰。免緊張,細細來'],
         kong: ['槓!哈哈,骨力有差', '開槓!人生七十才開始', '槓落!廟口練三十年的', '槓!這款代誌看多了'],
@@ -60,8 +59,7 @@
     },
   };
 
-  // ---- 表情登記:seat(絕對座位)→ {kind,until};renderOpp 重繪時掛回 ----
-  const MOOD_EMOJI = { happy: '🤩', angry: '💢', think: '💭', smug: '😏' };
+  // ---- 表情登記:seat(絕對座位)→ {kind,until},時間到就回到平常的臉 ----
   const seatMoods = {};
 
   function charOf(name) { return CHARS[String(name || '').replace(/\s*🤖\s*$/, '').trim()] || null; }
@@ -69,10 +67,12 @@
     const c = charOf(name); const arr = c && c.lines[ev];
     return (arr && arr.length) ? arr[(Math.random() * arr.length) | 0] : null;
   }
-  function avatarOf(name) { const c = charOf(name); return c ? c.avatar : null; }
+  // 三位固定角色有自己的樣子,其他人(連線的朋友)照座位分一張臉
+  function bustOf(name, seat) { const c = charOf(name); return c ? c.bust : 'g' + (((seat | 0) & 3) + 1); }
   function setMood(seat, kind, ms) { seatMoods[seat] = { kind, until: Date.now() + (ms || 2600) }; }
   function moodOf(seat) { const m = seatMoods[seat]; return (m && m.until > Date.now()) ? m.kind : null; }
-  function moodEmoji(kind) { return MOOD_EMOJI[kind] || ''; }
 
-  root.MJChars = { charOf, line, avatarOf, setMood, moodOf, moodEmoji, has: (n) => !!charOf(n) };
+  function clearMoods() { for (const k of Object.keys(seatMoods)) delete seatMoods[k]; }
+
+  root.MJChars = { charOf, line, bustOf, setMood, moodOf, clearMoods, has: (n) => !!charOf(n) };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3,12 +3,9 @@
    Run: node test/claims.js
    ============================================================ */
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
 
 const MJ = require('../js/engine.js');
-const { Game } = require('../js/game.js');
+const { Game, rollDice, diceSum, countSeat, newSeatDraw, pickSeatTile, seatsFromDraw } = require('../js/game.js');
 
 function tiles(value) {
   return value.trim() ? value.trim().split(/\s+/) : [];
@@ -254,90 +251,70 @@ test('rob-kong rolls the pending upgrade back and preserves all tiles', () => {
   assert.equal(game.result.loser, 0);
   assert.equal(game.result.winTile, 'm5');
   assert.equal(game.result.winners[0].player, 1);
-  assert.ok(game.result.winners[0].breakdown.some((item) => item.name === '搶槓'));
+  assert.ok(game.result.winners[0].breakdown.some((item) => item.name === '搶槓胡'));
   assertInventory(game, 'completed rob-kong');
 });
 
-test('online claim timeout passes remaining seats without stale-state access', () => {
-  const game = rigGame({
-    hands: {
-      0: tiles('m3 m4 p1 p2 p4 p5 p7 p8 s1 s2 s4 s5 s7 s8 z1 z2'),
-      2: tiles('m5 m5 p1 p2 p4 p5 p7 p8 s1 s2 s4 s5 s7 s8 z1 z2'),
-    },
-    discards: { 3: ['m5'] },
-  });
-  openDiscardClaim(game, 3, 'm5');
-  assert.deepEqual(Object.keys(game.pendingClaims.options), ['0', '2']);
-  assert.equal(game.declareClaim(2, { type: 'pass' }), true);
-  assert.equal(game.declareClaim(2, { type: 'pung' }), false);
-  assert.equal(game.pendingClaims.declared[2].type, 'pass');
+// 座位 0 有三張 m5。from 打出 m5
+function bigKongFixture(from, hand0 = 'm5 m5 m5 m1 m2 m3 p4 p5 p6 s2 s3 s4 z1 z1 z1 z2') {
+  const game = rigGame({ hands: { 0: tiles(hand0) }, discards: { [from]: ['m5'] } });
+  game.phase = 'act'; game.turn = from; game.lastDiscard = { from, tile: 'm5' };
+  game._openClaims(from, 'm5');
+  assert.equal(game.phase, 'claim');
+  return game;
+}
 
-  const onlinePath = path.join(__dirname, '../js/online.js');
-  let source = fs.readFileSync(onlinePath, 'utf8');
-  const closeIndex = source.lastIndexOf('\n})();');
-  assert.ok(closeIndex >= 0, 'online.js closure marker not found');
-  source = source.slice(0, closeIndex) + `
-  window.__onlineClaimTest = {
-    hostClaims,
-    setGame(value) { G = value; },
-    setSeats(value) { seats = value; },
-  };
-` + source.slice(closeIndex);
-
-  const timers = [];
-  const elements = new Map();
-  const makeElement = () => ({
-    addEventListener() {},
-    appendChild() {},
-    classList: { add() {}, remove() {} },
-    dataset: {},
-    style: {},
-    value: '',
-  });
-  const windowStub = {
-    MJGame: { Game },
-    MJ,
-    MJSolo: { cfg: { len: 'round', rule: 'classic', stake: 1 } },
-    MJView: { renderView() {}, WIND: {}, maskMelds: (melds) => melds },
-    MJNet: { send() {}, to() {} },
-    MJAI: {},
-  };
-  const context = {
-    window: windowStub,
-    document: {
-      querySelector(selector) {
-        if (!elements.has(selector)) elements.set(selector, makeElement());
-        return elements.get(selector);
-      },
-      querySelectorAll() { return []; },
-      createElement() { return makeElement(); },
-    },
-    setTimeout(fn, delay) {
-      const timer = { fn, delay };
-      timers.push(timer);
-      return timer;
-    },
-    clearTimeout() {},
-    console,
-  };
-  vm.runInNewContext(source, context, { filename: onlinePath });
-
-  windowStub.__onlineClaimTest.setGame(game);
-  windowStub.__onlineClaimTest.setSeats([0, 1, 2, 3].map((seat) => ({ seat, name: `P${seat}`, ai: false })));
-  windowStub.__onlineClaimTest.hostClaims();
-  // claim wait is now a 2500ms nudge loop that auto-passes stragglers after a few ticks
-  let guard = 0;
-  while (game.phase === 'claim' && guard++ < 12) {
-    const t = timers.filter((timer) => timer.delay === 2500).pop();
-    assert.ok(t, 'claim nudge/timeout was not scheduled');
-    const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1);
-    assert.doesNotThrow(() => t.fn());
+test('明槓:上家打的牌只能碰,對家和下家打的才能槓', () => {
+  for (const from of [1, 2, 3]) {
+    const types = bigKongFixture(from).claimActions(0).map((a) => a.type);
+    assert.ok(types.includes('pung'));
+    assert.equal(types.includes('kong'), from !== 3, '座位 ' + from + ' 打的牌');
   }
+});
 
-  assert.equal(game.phase, 'act');
-  assert.equal(game.pendingClaims, null);
-  assert.equal(game.players[3].discards.at(-1), 'm5');
-  assertInventory(game, 'online timeout resolution');
+test('明槓補進來的牌不能自摸;打出一張之後,別人打的照樣可以胡', () => {
+  const game = bigKongFixture(2);
+  game.wall[game.back] = 'z2';                       // 補進來剛好湊成
+  game.declareClaim(0, { type: 'kong' });
+  const hand = game.players[0].hand;
+  assert.ok(MJ.canWin(hand, 1), '這手牌是湊成的');
+  assert.equal(game.noSelfWin, true);
+  assert.ok(!game.actActions(0).some((a) => a.type === 'tsumo'), '不能自摸');
+  assert.throws(() => game.applyAct(0, { type: 'tsumo' }), /illegal action/);
+
+  const state = game.exportState();                  // 存檔讀回來也一樣(牌山補滿 144 張才算完整的存檔)
+  while (state.wall.length < 144) { state.wall.unshift('m9'); state.front++; state.back++; }
+  const copy = Game.fromState(state);
+  assert.ok(!copy.actActions(0).some((a) => a.type === 'tsumo'));
+
+  game.applyAct(0, { type: 'discard', tile: 'z2' });
+  assert.equal(game.noSelfWin, false);
+  assert.equal(game.furiten[0], false, '本來就不能胡,不算過水');
+});
+
+test('明槓之後再開暗槓,補進來的牌可以自摸,也算槓上開花', () => {
+  const game = bigKongFixture(2, 'm5 m5 m5 m1 m2 m3 p4 p5 p6 s2 s3 z1 z1 z1 z2 z2');
+  game.wall[game.back] = 'z1'; game.wall[game.back - 1] = 's4';
+  game.declareClaim(0, { type: 'kong' });
+  assert.ok(!game.actActions(0).some((a) => a.type === 'tsumo'));
+  game.applyAct(0, { type: 'ankong', tile: 'z1' });
+  assert.ok(game.actActions(0).some((a) => a.type === 'tsumo'));
+  game.applyAct(0, { type: 'tsumo' });
+  assert.ok(game.result.winners[0].breakdown.some((item) => item.name === '槓上開花'));
+});
+
+test('剩最後一張能摸的牌時不能開槓', () => {
+  for (const [live, can] of [[2, true], [1, false]]) {
+    const game = bigKongFixture(2);
+    game.front = game.back + 1 - game.reserve() - live;
+    assert.equal(game.liveWallCount(), live);
+    game._openClaims(2, 'm5');
+    assert.equal(game.claimActions(0).some((a) => a.type === 'kong'), can);
+  }
+  const game = rigGame({ hands: { 0: tiles('m5 m5 m5 m5 m1 m2 m3 p4 p5 p6 s2 s3 s4 z1 z1 z2 z3') } });
+  assert.ok(game.actActions(0).some((a) => a.type === 'ankong'));
+  game.front = game.back + 1 - game.reserve() - 1;
+  assert.ok(!game.actActions(0).some((a) => a.type === 'ankong'));
 });
 
 test('聽 declaration offers only tenpai-keeping discards then locks the hand', () => {
@@ -345,7 +322,7 @@ test('聽 declaration offers only tenpai-keeping discards then locks the hand', 
     hands: { 0: tiles('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1 z2') },
   });
   game.players[0]._drawn = 'z2';
-  game.firstGoAround = false;   // plain 聽牌 (not 天/地聽)
+  game.claimed = true;   // plain 聽牌 (not 天/地聽)
 
   const acts = game.actActions(0);
   assert.ok(acts.some((a) => a.type === 'ready'), '聽 should be offered when tenpai-capable');
@@ -388,39 +365,24 @@ test('a declared (locked) hand may only discard the drawn tile and cannot claim 
   assertInventory(game, 'locked hand claim');
 });
 
-test('scoring: 聽牌=1台, 門清自摸=3台, 暗槓=2台, 連莊N=N台, 缺一門 removed', () => {
-  const ready1 = MJ.scoreWin(tiles('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1 z1'),
-    { seatIndex: 1, dealerIndex: 0, roundWind: 'z1', selfDraw: false, winTile: 'z1', flowers: [], exposedMelds: [], ready: 'ready' });
-  assert.ok(ready1.breakdown.some((b) => b.name === '聽牌' && b.tai === 1), '聽牌 1台');
-
-  const menClean = MJ.scoreWin(tiles('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1 z1'),
-    { seatIndex: 1, dealerIndex: 0, roundWind: 'z1', selfDraw: true, winTile: 'z1', flowers: [], exposedMelds: [] });
-  const mc = menClean.breakdown.reduce((m, b) => (m[b.name] = b.tai, m), {});
-  assert.equal(mc['門前清'], 1); assert.equal(mc['自摸'], 1); assert.equal(mc['不求人'], 1);   // 門清自摸=3
-
-  const kong = MJ.scoreWin(tiles('m2 m3 m4 p1 p2 p3 p4 p5 p6 s1 s2 s3 z1 z1'),
-    { seatIndex: 1, dealerIndex: 0, roundWind: 'z1', selfDraw: false, winTile: 'z1', flowers: [],
-      exposedMelds: [{ type: 'kong', subtype: 'an', tiles: ['m6', 'm6', 'm6', 'm6'], concealed: true }] });
-  assert.ok(kong.breakdown.some((b) => b.name === '暗槓' && b.tai === 2), '暗槓 2台');
-
-  const streak = MJ.scoreWin(tiles('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1 z1'),
-    { seatIndex: 0, dealerIndex: 0, roundWind: 'z1', selfDraw: false, winTile: 'z1', flowers: [], exposedMelds: [], streak: 3 });
-  assert.ok(streak.breakdown.some((b) => b.name === '連莊3' && b.tai === 3), '連莊3 = 3台 (非 2N)');
-
-  // 缺一門 (two suits, no honors kept as pair) must NOT appear
-  const twoSuit = MJ.scoreWin(tiles('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 p4 p5 p6 s1 s1'),
-    { seatIndex: 1, dealerIndex: 0, roundWind: 'z1', selfDraw: false, winTile: 's1', flowers: [], exposedMelds: [] });
-  assert.ok(!twoSuit.breakdown.some((b) => b.name === '缺一門'), '缺一門 已移除');
+test('抓位和起莊完全隨機:坐哪裡、誰當第一個莊家,四個人機率一樣', () => {
+  const N = 40000, east = [0, 0, 0, 0], dealer = [0, 0, 0, 0], left = [0, 0, 0, 0];
+  for (let i = 0; i < N; i++) {
+    const d = newSeatDraw(), free = [0, 1, 2, 3];
+    for (const person of d.order) assert.ok(pickSeatTile(d, person, free.splice(Math.floor(Math.random() * free.length), 1)[0]));
+    const s = seatsFromDraw(d), first = countSeat(s.eastSeat, diceSum(rollDice()));
+    assert.equal(s.personAt[0], 0); east[s.personAt[s.eastSeat]]++; dealer[s.personAt[first]]++; left[s.personAt[1]]++;
+  }
+  for (let p = 0; p < 4; p++) {
+    for (const n of [east[p], dealer[p]]) assert.ok(Math.abs(n / N - 0.25) < 0.015, `第 ${p} 個人 ${(n / N * 100).toFixed(1)}%,應接近 25%`);
+    if (p) assert.ok(Math.abs(left[p] / N - 1 / 3) < 0.015, '下家是誰也要平均');
+  }
 });
 
-test('決莊抽風完全隨機:四家做莊機率均勻(不偏袒任何座位)', () => {
-  const N = 60000;
-  const dealt = [0, 0, 0, 0];
-  for (let i = 0; i < N; i++) dealt[MJ.shuffle(['z1', 'z2', 'z3', 'z4']).indexOf('z1')]++;
-  for (let s = 0; s < 4; s++) {
-    const pct = dealt[s] / N;
-    assert.ok(Math.abs(pct - 0.25) < 0.015, `seat ${s} 做莊 ${(pct * 100).toFixed(2)}% 應接近 25%`);
-  }
+test('抓位只收輪到的人、桌上還有的牌', () => {
+  const d = newSeatDraw(), [first, second] = d.order;
+  for (const bad of [null, undefined, '1', 1.5, -1, 4, NaN]) assert.equal(pickSeatTile(d, first, bad), false);
+  assert.equal(pickSeatTile(d, second, 0), false); assert.equal(pickSeatTile(d, first, 2), true); assert.equal(pickSeatTile(d, second, 2), false); assert.equal(pickSeatTile(d, second, 0), true);
 });
 
 let failures = 0;

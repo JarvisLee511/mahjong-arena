@@ -1,7 +1,10 @@
 {
   "name": "mahjong-arena",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "commonjs",
-  "description": "台味夜市霓虹 · 線上台灣16張麻將(房號連線 + AI補位 + 換三張)"
+  "description": "台灣十六張麻將:完整開局流程、三種電腦玩家、房號連線(手牌加密)",
+  "scripts": {
+    "test": "node test/scoring.js && node test/claims.js && node test/session.js && node test/ai.js 60 && node test/stress.js 2000 5 && node test/net.js && node test/online.js"
+  }
 }

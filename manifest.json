@@ -1,12 +1,17 @@
 {
   "name": "該死的賭徒們 · Damn Gamblers",
   "short_name": "該死的賭徒們",
+  "description": "台灣十六張麻將:抓位、擲骰、砌牌、抓牌照真的流程來,可單機或開房跟朋友打。",
+  "lang": "zh-Hant",
   "start_url": "./index.html",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#0B0E14",
   "theme_color": "#0B0E14",
   "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }

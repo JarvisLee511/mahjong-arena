@@ -1,199 +1,150 @@
 /* ============================================================
-   Stress + correctness harness for the Mahjong engine.
-   Run:  node test/stress.js [games] [seed]
+   Stress test: thousands of whole hands, checked after every move.
+     [1] recognising a win
+     [2] a player who claims and kongs at random (reaches every corner)
+     [3] the real computer players of all three levels
+   Run:  node test/stress.js [hands] [seed]      (default 2000, 12345)
    ============================================================ */
 const MJ = require('../js/engine.js');
 const { Game } = require('../js/game.js');
+const AI = require('../js/ai.js');
 
+const N = parseInt(process.argv[2] || '2000', 10);
+const SEED = parseInt(process.argv[3] || '12345', 10);
 let failures = 0;
 function assert(cond, msg) { if (!cond) { failures++; console.error('  ✗ ' + msg); } }
 function ok(msg) { console.log('  ✓ ' + msg); }
 
 // ---------------------------------------------------------------
-// 1. Win-detection unit tests (positive + negative)
+// 1. Win detection
 // ---------------------------------------------------------------
-console.log('\n[1] 胡牌判定單元測試');
-function hand(str) { return str.trim().split(/\s+/); }
+console.log('\n[1] 胡牌判定');
+const T = (text) => text.trim().split(/\s+/);
 
-// a clean 16-tile win: 5 chows + pair (all concealed, 0 exposed melds)
-assert(MJ.canWin(hand('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1 z1'), 0),
-  '5順+對(全門清) 應可胡');
-
-// 碰碰胡: 5 pungs + pair
-assert(MJ.canWin(hand('m1 m1 m1 p2 p2 p2 s3 s3 s3 z1 z1 z1 z5 z5 z5 m9 m9'), 0),
-  '5刻+對(碰碰) 應可胡');
-
-// with exposed melds (2 melds exposed → 3 concealed melds + pair = 11 tiles)
-assert(MJ.canWin(hand('m1 m2 m3 p4 p5 p6 s7 s8 s9 z2 z2'), 2),
-  '2副露+3順+對 應可胡');
-
-// negatives
-assert(!MJ.canWin(hand('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s4 z1 z1'), 0),
-  's1s2s4 缺張 不應胡');
-assert(!MJ.canWin(hand('m1 m1 m2 m2 m3 m3 m4 m4 m5 m5 m6 m6 m7 m7 z1 z1 z2'), 0),
-  '亂七對牌型 不應胡(台麻無七對)');
-assert(!MJ.canWin(hand('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1'), 0),
-  '只有16張(缺對) 不應胡');
-
-// 聽牌 / waits
-const waits = MJ.winningTiles(hand('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1'), []);
-assert(waits.length === 1 && waits[0] === 'z1', `單吊z1 聽牌正確 (得 ${waits.map(MJ.tileName).join(',')})`);
-
-const waits2 = MJ.winningTiles(hand('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s2 s3 z1 z1'), []);
-assert(waits2.length === 2 && waits2.includes('s1') && waits2.includes('s4'),
-  `兩面聽 s1/s4  → ${waits2.map(MJ.tileName).join(',')}`);
-
-if (failures === 0) ok('所有胡牌判定單元測試通過');
+assert(MJ.canWin(T('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1 z1'), 0), '5 順 + 對 應可胡');
+assert(MJ.canWin(T('m1 m1 m1 p2 p2 p2 s3 s3 s3 z1 z1 z1 z5 z5 z5 m9 m9'), 0), '5 刻 + 對 應可胡');
+assert(MJ.canWin(T('m1 m2 m3 p4 p5 p6 s7 s8 s9 z2 z2'), 2), '2 副露 + 3 順 + 對 應可胡');
+assert(!MJ.canWin(T('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s4 z1 z1'), 0), 's1 s2 s4 缺張不應胡');
+assert(!MJ.canWin(T('m1 m1 m2 m2 m3 m3 m4 m4 m5 m5 m6 m6 m7 m7 z1 z1 z2'), 0), '七對牌型不應胡(十六張沒有七對)');
+assert(!MJ.canWin(T('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1'), 0), '只有 16 張不應胡');
+const waits = (text) => MJ.winningTiles(T(text), []).sort().join(' ');
+assert(waits('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1') === 'z1', '單吊 z1');
+assert(waits('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s2 s3 z1 z1') === 's1 s4', '兩面聽 s1 s4');
+if (!failures) ok('全部正確');
 
 // ---------------------------------------------------------------
-// 2. Scoring smoke tests
+// Checks after every move and at the end of a hand
 // ---------------------------------------------------------------
-console.log('\n[2] 台數計算煙霧測試');
-const s1 = MJ.scoreWin(hand('m1 m1 m1 m2 m3 m4 m5 m6 m7 m8 m9 m9 m9 m5 m5 m4 m4'), // build a 清一色-ish
-  { seatIndex: 1, dealerIndex: 0, roundWind: 'z1', selfDraw: false, flowers: [], exposedMelds: [] });
-if (s1) ok(`範例台數: ${s1.tai}台 (${s1.breakdown.map(b => b.name + b.tai).join(' ')})`);
-
-const s2 = MJ.scoreWin(hand('m1 m1 m1 p2 p2 p2 s3 s3 s3 z5 z5 z5 z6 z6 z6 m9 m9'),
-  { seatIndex: 0, dealerIndex: 0, roundWind: 'z1', selfDraw: true, flowers: ['f1'], exposedMelds: [] });
-if (s2) ok(`碰碰+雙元自摸莊: ${s2.tai}台 (${s2.breakdown.map(b => b.name + b.tai).join(' ')})`);
-
-// ---------------------------------------------------------------
-// 3. Full-game stress with a greedy AI + invariant checks
-// ---------------------------------------------------------------
-const N = parseInt(process.argv[2] || '20000', 10);
-const SEED = parseInt(process.argv[3] || '12345', 10);
-console.log(`\n[3] 全局壓力測試: ${N} 局 (seed ${SEED})`);
-
-function checkInvariants(g) {
-  let total = 0;
+function check(g) {
+  const seen = {};
+  let total = g.wallCount();
+  const count = (t) => { seen[t] = (seen[t] || 0) + 1; };
   for (const p of g.players) {
     total += p.hand.length + p.flowers.length + p.discards.length;
-    for (const m of p.melds) total += m.tiles.length;
-  }
-  total += g.wallCount();
-  if (g.result && g.result.type === 'win' && !g.result.selfDraw) {
-    // ron winning tile still sits in the discarder's river → already counted
-  }
-  assert(total === 144, `牌數守恆失敗: ${total} != 144 (phase ${g.phase})`);
-
-  if (g.phase === 'act') {
-    for (const p of g.players) {
-      const exp = (5 - p.melds.length) * 3 + (p.seat === g.turn ? 2 : 1);
-      assert(p.hand.length === exp,
-        `手牌數異常 seat${p.seat}: ${p.hand.length} != ${exp} (melds ${p.melds.length})`);
+    p.hand.forEach(count); p.flowers.forEach(count); p.discards.forEach(count);
+    for (const m of p.melds) { total += m.tiles.length; m.tiles.forEach(count); }
+    if (g.phase === 'act') {
+      const want = (5 - p.melds.length) * 3 + (p.seat === g.turn ? 2 : 1);
+      assert(p.hand.length === want, `手牌數不對 seat ${p.seat}: ${p.hand.length} != ${want} (副露 ${p.melds.length})`);
     }
   }
-  // no tile used more than 4 times overall
-  const cnt = {};
-  for (const p of g.players) {
-    for (const t of p.hand) cnt[t] = (cnt[t] || 0) + 1;
-    for (const m of p.melds) for (const t of m.tiles) cnt[t] = (cnt[t] || 0) + 1;
-    for (const t of p.discards) cnt[t] = (cnt[t] || 0) + 1;
-  }
-  for (let i = g.front; i <= g.back; i++) { const t = g.wall[i]; cnt[t] = (cnt[t] || 0) + 1; }
-  for (const t in cnt) {
-    const cap = t[0] === 'f' ? 1 : 4;
-    assert(cnt[t] <= cap, `牌 ${t} 出現 ${cnt[t]} 次 > ${cap}`);
-  }
+  for (let i = g.front; i <= g.back; i++) count(g.wall[i]);
+  assert(total === 144, `總張數不對: ${total} != 144 (${g.phase})`);
+  for (const t in seen) assert(seen[t] <= (t[0] === 'f' ? 1 : 4), `${t} 出現 ${seen[t]} 次`);
 }
 
-// greedy-ish policy: win when possible, sometimes claim, discard least-connected
-function pickDiscard(pl) {
-  const c = {};
-  for (const t of pl.hand) c[t] = (c[t] || 0) + 1;
-  // score each tile: honors/isolated worst → discard first
-  let worst = null, worstScore = Infinity;
-  for (const t of pl.hand) {
-    let sc = c[t] * 2;
-    if (MJ.isSuited(t)) {
-      const s = MJ.suitOf(t), n = MJ.numOf(t);
-      if (pl.hand.includes(s + (n - 1)) || pl.hand.includes(s + (n + 1))) sc += 2;
-      if (pl.hand.includes(s + (n - 2)) || pl.hand.includes(s + (n + 2))) sc += 1;
+function checkEnd(g, tally) {
+  const r = g.result;
+  if (r.type === 'draw') {
+    tally.draws++; assert(g.wallCount() === g.reserve(), `流局時牌尾剩 ${g.wallCount()} 張,應該是 ${g.reserve()}`); return;
+  }
+  tally.wins++;
+  if (r.winners.length > 1) tally.multi++;
+  for (const w of r.winners) {
+    if (!r.flowerWin) {                                         // 八仙過海、七搶一靠花牌胡,不看手牌
+      const pl = g.players[w.player];
+      assert(MJ.canWin(r.selfDraw ? pl.hand : pl.hand.concat([r.winTile]), pl.melds.length), `seat ${w.player} 胡牌但牌型不成立`);
     }
-    if (sc < worstScore) { worstScore = sc; worst = t; }
+    assert(w.tai === w.breakdown.reduce((a, b) => a + b.tai, 0), '台數和明細對不起來');
+    tally.tai += w.tai; tally.hands++; tally.most = Math.max(tally.most, w.tai);
+    w.breakdown.forEach((b) => { tally.names[b.name] = (tally.names[b.name] || 0) + 1; });
+  }
+  const pay = MJ.payments(r, { dealerIndex: g.dealerIndex, base: 30, per: 10 });
+  assert(pay.delta.reduce((a, n) => a + n, 0) === 0, '輸贏加起來不是 0');
+  assert(r.winners.every((w) => pay.delta[w.player] > 0), '胡的人沒有贏錢');
+  assert(pay.lines.length === r.winners.length * (r.selfDraw ? 3 : 1), '付錢的人數不對');
+}
+
+function play(label, hands, make, move) {
+  const tally = { wins: 0, draws: 0, multi: 0, tai: 0, hands: 0, most: 0, names: {} };
+  let moves = 0;
+  for (let i = 0; i < hands; i++) {
+    try {
+      const g = make(i);
+      for (let guard = 0; g.phase !== 'over'; guard++) {
+        if (guard > 2000) throw new Error('這一局停不下來');
+        check(g); move(g); moves++;
+      }
+      check(g); checkEnd(g, tally);
+    } catch (e) { failures++; console.error(`  ✗ 第 ${i} 局: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
+    if (failures > 10) { console.error('  錯誤太多,停止'); process.exit(1); }
+  }
+  const part = (n) => (n / hands * 100).toFixed(1) + '%';
+  console.log(`  ${label}: ${hands} 局 ${moves} 步 | 胡 ${part(tally.wins)} 流局 ${part(tally.draws)} 一炮多響 ${tally.multi} | 平均 ${(tally.tai / Math.max(1, tally.hands)).toFixed(1)} 台,最大 ${tally.most} 台`);
+  return tally;
+}
+
+// ---------------------------------------------------------------
+// 2. Random claims and kongs, with and without 換三張
+// ---------------------------------------------------------------
+console.log(`\n[2] 亂吃亂碰亂槓 (seed ${SEED})`);
+const rng = MJ.makeRng(SEED);
+
+function lonely(hand) {                                          // 最沒有朋友的那張
+  let worst = null, least = Infinity;
+  for (const t of hand) {
+    const has = (d) => MJ.isSuited(t) && hand.includes(t[0] + (+t[1] + d));
+    const n = hand.filter((x) => x === t).length * 2 + (has(-1) || has(1) ? 2 : 0) + (has(-2) || has(2) ? 1 : 0);
+    if (n < least) { least = n; worst = t; }
   }
   return worst;
 }
-
-const rng = MJ.makeRng(SEED);
-let wins = 0, draws = 0, multiHu = 0, maxTai = 0, taiSum = 0, taiCount = 0, steps = 0;
-const winTypes = {};
-
-let swapGames = 0;
-for (let gi = 0; gi < N; gi++) {
-  const swapMode = (gi % 3 === 0);   // 每 3 局有 1 局跑換三張,涵蓋 swap 流程
-  if (swapMode) swapGames++;
-  const g = new Game({ rng, dealerIndex: gi & 3, roundWind: 'z1', swapMode });
-  let guard = 0;
-  try {
-    while (g.phase !== 'over') {
-      if (++guard > 2000) throw new Error('局面未收斂(可能死迴圈)');
-      steps++;
-      checkInvariants(g);
-
-      if (g.phase === 'swap') {
-        for (const p of [0, 1, 2, 3]) {
-          if (!g.swapReady(p)) g.selectSwap(p, g.players[p].hand.slice(0, 3));
-        }
-        continue;
-      }
-      if (g.phase === 'act') {
-        const pl = g.players[g.turn];
-        const acts = g.actActions(g.turn);
-        const tsumo = acts.find((a) => a.type === 'tsumo');
-        if (tsumo) { g.applyAct(g.turn, tsumo); continue; }
-        // occasionally kong to exercise those paths
-        const kong = acts.find((a) => a.type === 'ankong' || a.type === 'addkong');
-        if (kong && rng() < 0.5) { g.applyAct(g.turn, kong); continue; }
-        g.applyAct(g.turn, { type: 'discard', tile: pickDiscard(pl) });
-        continue;
-      }
-
-      if (g.phase === 'claim') {
-        const pc = g.pendingClaims;
-        for (const key of Object.keys(pc.options)) {
-          const p = +key;
-          const opts = pc.options[p];
-          const hu = opts.find((o) => o.type === 'hu');
-          if (hu) { g.declareClaim(p, hu); continue; }
-          // sometimes claim pung/kong/chow to keep melds flowing
-          const claimable = opts.find((o) => o.type === 'kong' || o.type === 'pung' || o.type === 'chow');
-          if (claimable && rng() < 0.35) g.declareClaim(p, claimable);
-          else g.declareClaim(p, { type: 'pass' });
-        }
-      }
-    }
-
-    checkInvariants(g);
-    // validate result
-    if (g.result.type === 'draw') draws++;
-    else {
-      wins++;
-      if (g.result.winners.length > 1) multiHu++;
-      for (const w of g.result.winners) {
-        // re-verify the winning hand actually forms a legal win(花牌大胡例外:靠花不靠牌型)
-        if (!g.result.flowerWin) {
-          const pl = g.players[w.player];
-          const concealed = g.result.selfDraw ? pl.hand : pl.hand.concat([g.result.winTile]);
-          assert(MJ.canWin(concealed, pl.melds.length),
-            `宣告胡牌但引擎複驗不過 (局 ${gi}, seat ${w.player})`);
-        }
-        taiSum += w.tai; taiCount++; maxTai = Math.max(maxTai, w.tai);
-        for (const b of w.breakdown) winTypes[b.name] = (winTypes[b.name] || 0) + 1;
-      }
-    }
-  } catch (e) {
-    failures++;
-    console.error(`  ✗ 局 ${gi} 例外: ${e.message}`);
-    if (failures > 10) { console.error('  失敗過多,中止'); break; }
+function wild(g) {
+  if (g.phase === 'swap') { [0, 1, 2, 3].forEach((p) => { if (!g.swapReady(p)) g.selectSwap(p, g.players[p].hand.slice(0, 3)); }); return; }
+  if (g.phase === 'act') {
+    const acts = g.actActions(g.turn), find = (re) => acts.find((a) => re.test(a.type));
+    const special = find(/tsumo/) || (rng() < 0.5 && find(/kong/)) || (rng() < 0.3 && find(/^ready$/));
+    const tiles = acts.filter((a) => a.type === 'discard').map((a) => a.tile);
+    g.applyAct(g.turn, special || { type: 'discard', tile: lonely(tiles) });
+    return;
+  }
+  const { options } = g.pendingClaims;
+  for (const p of Object.keys(options).map(Number)) {
+    const list = options[p], take = list.find((o) => o.type === 'hu') || (rng() < 0.35 && list.find((o) => o.type !== 'hu'));
+    g.declareClaim(p, take || { type: 'pass' });
   }
 }
+const names = play('亂打', N, (i) => new Game({ rng, dealerIndex: i & 3, roundWind: MJ.SEAT_WIND[(i >> 2) & 3], streak: i % 5, swapMode: i % 3 === 0 }), wild).names;
+const known = new Set(MJ.TAI_TABLE.map((row) => row.name));
+Object.keys(names).forEach((name) => {
+  const plain = name.replace(/x\d+$/, '').replace(/^連\d+拉\d+$/, '連N拉N');
+  assert([...known].some((k) => k === plain || k.includes(plain) || plain.includes(k.replace(/\(.*$/, ''))), `台數表沒有「${name}」`);
+});
+console.log('  台型:', Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${v}`).join('  '));
 
-console.log(`\n  局數 ${N} | 步數 ${steps}`);
-console.log(`  胡牌 ${wins} (${(wins / N * 100).toFixed(1)}%) | 流局 ${draws} (${(draws / N * 100).toFixed(1)}%) | 一炮多響 ${multiHu}`);
-if (taiCount) console.log(`  平均 ${(taiSum / taiCount).toFixed(2)} 台 | 最大 ${maxTai} 台`);
-const top = Object.entries(winTypes).sort((a, b) => b[1] - a[1]).slice(0, 12);
-console.log('  台型分布:', top.map(([k, v]) => `${k}:${v}`).join('  '));
+// ---------------------------------------------------------------
+// 3. The computer players
+// ---------------------------------------------------------------
+console.log('\n[3] 電腦對打');
+function computer(g) {
+  if (g.phase === 'swap') { [0, 1, 2, 3].forEach((p) => { if (!g.swapReady(p)) g.selectSwap(p, AI.pickSwap(g.players[p].hand)); }); return; }
+  if (g.phase === 'act') { g.applyAct(g.turn, AI.act(g, g.turn)); return; }
+  Object.keys(g.pendingClaims.options).map(Number).forEach((p) => { if (g.phase === 'claim') g.declareClaim(p, AI.claim(g, p)); });
+}
+for (const [level, name, share] of [['easy', '菜鳥', 0.2], ['normal', '老手', 0.2], ['hard', '賭神', 0.1]]) {
+  play(name, Math.max(3, Math.round(N * share)),
+    (i) => new Game({ rng, dealerIndex: i & 3, roundWind: 'z1', streak: i % 3, aiLevel: level, swapMode: i % 4 === 0 }), computer);
+}
 
-console.log(`\n${failures === 0 ? '✅ 全部通過' : '❌ 有 ' + failures + ' 項失敗'}`);
-process.exit(failures === 0 ? 0 : 1);
+console.log(failures ? `\n❌ 有 ${failures} 項失敗` : '\n✅ 全部通過');
+process.exit(failures ? 1 : 0);

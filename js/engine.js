@@ -7,7 +7,7 @@
      p1..p9  筒 (dots)
      s1..s9  條 (bamboo)
      z1..z7  字: 東南西北 中發白  (z1 東 z2 南 z3 西 z4 北 z5 中 z6 發 z7 白)
-     f1..f8  花: 春夏秋冬(1-4) 梅蘭竹菊(5-8)
+     f1..f8  花: 春夏秋冬(1-4) 梅蘭菊竹(5-8,照牌面圖)
 
    Hand size: 16 concealed; dealer draws to 17 to start.
    A win = 5 melds (sets of 3) + 1 pair = 17 tiles.
@@ -34,7 +34,7 @@
     if (s === 'p') return n + '筒';
     if (s === 's') return n + '條';
     if (s === 'z') return { 1: '東', 2: '南', 3: '西', 4: '北', 5: '中', 6: '發', 7: '白' }[n];
-    if (s === 'f') return { 1: '春', 2: '夏', 3: '秋', 4: '冬', 5: '梅', 6: '蘭', 7: '竹', 8: '菊' }[n];
+    if (s === 'f') return { 1: '春', 2: '夏', 3: '秋', 4: '冬', 5: '梅', 6: '蘭', 7: '菊', 8: '竹' }[n];
     return t;
   }
 
@@ -161,54 +161,120 @@
     if (concealed.length !== need * 3 + 2) return [];
     return enumerate(toCounts(concealed), need);
   }
+  // 只問「胡不胡得了」時不必把每一種拆法都列出來。
+  // c[lo..] 能不能剛好拆成刻子和順子:從最小的牌看起,順子要湊幾副只看剩下張數除以 3 的餘數。
+  function onlyMelds(c, lo, len) {
+    let a = 0, b = 0;                       // 從前一張、前兩張開始的順子各有幾副
+    for (let i = lo; i < lo + len; i++) {
+      const left = c[i] - a - b;
+      if (left < 0) return false;
+      const start = left % 3;
+      if (start && len !== 9) return false; // 字牌沒有順子
+      b = a; a = start;
+    }
+    return a === 0 && b === 0;
+  }
+  const GROUPS = [[0, 9], [9, 9], [18, 9], [27, 7]];
+  function winsWith(c) {
+    let eyes = -1;                          // 眼睛在哪一種花色(張數除以 3 餘 2 的那一種)
+    for (let g = 0; g < 4; g++) {
+      const lo = GROUPS[g][0], len = GROUPS[g][1];
+      let n = 0;
+      for (let i = lo; i < lo + len; i++) n += c[i];
+      if (n % 3 === 1) return false;
+      if (n % 3 === 2) { if (eyes >= 0) return false; eyes = g; }
+      else if (!onlyMelds(c, lo, len)) return false;
+    }
+    if (eyes < 0) return false;
+    const lo = GROUPS[eyes][0], len = GROUPS[eyes][1];
+    for (let i = lo; i < lo + len; i++) {
+      if (c[i] < 2) continue;
+      c[i] -= 2;
+      const ok = onlyMelds(c, lo, len);
+      c[i] += 2;
+      if (ok) return true;
+    }
+    return false;
+  }
   function canWin(concealed, exposedMeldCount) {
-    return decompositions(concealed, exposedMeldCount).length > 0;
+    return concealed.length === (5 - exposedMeldCount) * 3 + 2 && winsWith(toCounts(concealed));
   }
 
   // Given a hand (concealed tiles) + exposed melds, list which tiles,
   // if drawn/claimed, complete a win. (聽牌 / waits)
   function winningTiles(concealed, exposedMelds) {
-    const exposedCount = exposedMelds.length;
-    const waits = [];
+    if (concealed.length !== (5 - exposedMelds.length) * 3 + 1) return [];
+    const c = toCounts(concealed), used = c.slice(), waits = [];
+    for (const m of exposedMelds) for (const t of m.tiles) used[tileIndex(t)]++;
     for (let i = 0; i < 34; i++) {
-      const t = indexToTile(i);
-      // can't wait on a tile already 4-used across concealed+exposed
-      const used = concealed.filter((x) => x === t).length +
-        exposedMelds.reduce((a, m) => a + m.tiles.filter((x) => x === t).length, 0);
-      if (used >= 4) continue;
-      if (canWin(concealed.concat([t]), exposedCount)) waits.push(t);
+      if (used[i] >= 4) continue;           // 四張都在自己這裡,聽不到了
+      c[i]++;
+      if (winsWith(c)) waits.push(indexToTile(i));
+      c[i]--;
     }
     return waits;
   }
   const isTenpai = (concealed, exposedMelds) => winningTiles(concealed, exposedMelds).length > 0;
 
   // =====================================================================
-  //  SCORING — Taiwanese 台 (fan). Returns { tai, breakdown:[{name,tai}] }
+  //  台數 — 明星三缺一官方十六張台數表,並勾選「見花見字」
+  //
+  //  scoreWin(concealed, ctx) → { tai, breakdown, decomposition, dealerExtra }
+  //    concealed   胡牌後的手牌(含胡的那張,不含吃碰槓)
+  //    tai / breakdown   每一家付錢的人都要付的台數。胡牌者或放槍者是莊家時,
+  //                      已經包含「莊家」和「連N拉N」。
+  //    dealerExtra       閒家自摸時莊家要多付的 { tai, breakdown },其他情況是 null。
+  //
   //  ctx: {
-  //    seatIndex, dealerIndex, roundWind ('z1'..'z4'),
-  //    selfDraw(bool), byRobKong(bool), byKongDraw(bool),
-  //    byLastTile(bool 海底/河底), flowers:[tiles], exposedMelds:[{type,tiles,concealed}],
-  //    winTile, isFirstDraw(bool 天/地/人胡), streak(連莊數)
+  //    seatIndex, dealerIndex, streak(連莊數),
+  //    loserIndex(放槍的人;自摸時 null),
+  //    selfDraw, winTile, flowers:[tiles], exposedMelds:[{type,subtype,tiles,concealed}],
+  //    isFirstDraw(配牌後第一次摸牌 → 天胡 / 地胡),
+  //    byRobKong(搶槓胡), byKongDraw(加槓、暗槓、花牌補進來的那張),
+  //    byLastTile(海底最後一張), ready('tian' | 'di' | 'ready' | null)
   //  }
   // =====================================================================
-  // 判定胡的那張牌在此拆解中的聽牌型:pair(單吊)/kanchan(嵌張)/edge(邊張)/open(兩面)/pung(雙碰)
-  function classifyWait(dec, winTile) {
-    if (!winTile) return 'other';
-    if (winTile === dec.pair) return 'pair';
-    for (const m of dec.melds) {
-      const idx = m.tiles.indexOf(winTile);
-      if (idx < 0) continue;
-      if (m.type === 'pung') return 'pung';
-      if (m.type === 'chow') {
-        if (idx === 1) return 'kanchan';
-        const a = numOf(m.tiles[0]);
-        if (idx === 2 && a === 1) return 'edge';   // 1-2 聽 3
-        if (idx === 0 && a === 7) return 'edge';   // 8-9 聽 7
-        return 'open';                              // 兩面
-      }
-    }
-    return 'other';
-  }
+  const MAX_STREAK = 10;
+
+  // 給說明畫面用,順序照官方台數表;七搶一是本桌自己加的規則
+  const TAI_TABLE = [
+    { name: '莊家', tai: 1, note: '莊家胡牌,或胡的是莊家的牌。閒家自摸時只有莊家那一份多付。' },
+    { name: '連N拉N', tai: 2, note: '每連莊一次加 2 台,和莊家同時算:連1拉1 共 3 台、連2拉2 共 5 台,最多算到連10拉10。' },
+    { name: '三元牌', tai: 1, note: '中、發、白的刻子,一組 1 台。' },
+    { name: '三暗刻', tai: 2, note: '三副自己摸到的刻子。胡別人打的牌湊成的那一副不算。' },
+    { name: '四暗刻', tai: 5, note: '四副自己摸到的刻子。' },
+    { name: '五暗刻', tai: 8, note: '五副自己摸到的刻子。' },
+    { name: '全求', tai: 2, note: '吃、碰、明槓到手裡只剩一張,單吊胡牌。不再算獨聽。' },
+    { name: '春夏秋冬', tai: 2, note: '湊滿春、夏、秋、冬四張花。' },
+    { name: '梅蘭竹菊', tai: 2, note: '湊滿梅、蘭、竹、菊四張花。' },
+    { name: '混一色', tai: 4, note: '一種花色加上字牌。' },
+    { name: '清一色', tai: 8, note: '整副都是同一種花色,或整副都是字牌。' },
+    { name: '大三元', tai: 8, note: '中、發、白三組刻子。不再算三元牌。' },
+    { name: '小三元', tai: 4, note: '中、發、白其中兩組刻子,另一種當眼睛。不再算三元牌。' },
+    { name: '大四喜', tai: 16, note: '東、南、西、北四組刻子。不再算風牌。' },
+    { name: '小四喜', tai: 8, note: '東、南、西、北其中三組刻子,另一種當眼睛。不再算風牌。' },
+    { name: '八仙過海', tai: 8, note: '自己拿到全部八張花,立刻胡牌,三家都要付。' },
+    { name: '平胡', tai: 2, note: '五副順子,眼睛不是字牌,沒有花也沒有字。自摸、獨聽、胡在眼睛都不算。' },
+    { name: '碰碰胡', tai: 4, note: '五副都是刻子或槓,沒有順子。' },
+    { name: '地胡', tai: 16, note: '閒家配牌後第一次摸牌就自摸。' },
+    { name: '天胡', tai: 24, note: '莊家配完牌、還沒打出第一張就已經胡牌。' },
+    { name: '獨聽', tai: 1, note: '只聽一種牌。' },
+    { name: '地聽', tai: 4, note: '打出來的牌還在八張以內、四家都沒有吃碰時就宣告聽牌。不再算聽牌,過水就失效。' },
+    { name: '天聽', tai: 8, note: '莊家打出第一張牌就宣告聽牌。不再算聽牌,過水就失效。' },
+    { name: '自摸', tai: 1, note: '自己摸到胡的那張牌。' },
+    { name: '門清', tai: 1, note: '沒有吃、碰、明槓,胡別人打的牌。' },
+    { name: '門清自摸', tai: 3, note: '沒有吃、碰、明槓又自摸。已經包含門清和自摸。' },
+    { name: '風牌', tai: 1, note: '見字算台:東、南、西、北的刻子,一組 1 台,不看圈風和門風。' },
+    { name: '花牌', tai: 1, note: '見花算台:一張 1 台,不看方位。' },
+    { name: '海底撈月', tai: 1, note: '摸最後一張牌自摸。' },
+    { name: '槓上開花', tai: 1, note: '加槓、暗槓或摸到花之後,用補進來的那張牌自摸。' },
+    { name: '聽牌', tai: 1, note: '有宣告聽牌再胡。' },
+    { name: '搶槓胡', tai: 1, note: '別人加槓的那張剛好是你要胡的牌,算加槓的人放槍。' },
+    { name: '無字無花', tai: 2, note: '整副沒有字牌,也沒有花牌。' },
+    { name: '槓牌', tai: 1, note: '明槓或加槓,一組 1 台。' },
+    { name: '暗槓', tai: 2, note: '暗槓一組 2 台,不再算槓牌。' },
+    { name: '七搶一', tai: 8, note: '本桌規則:手上有七張花,別人摸到第八張時直接胡他。' },
+  ];
 
   function scoreWin(concealed, ctx) {
     ctx = ctx || {};
@@ -216,126 +282,149 @@
     const decs = decompositions(concealed, exposed.length);
     if (!decs.length) return null;
 
+    // 胡之前聽幾種牌(莊家天胡沒有「聽」的階段,不算獨聽)
+    let singleWait = false;
+    const at = ctx.winTile ? concealed.indexOf(ctx.winTile) : -1;
+    if (at >= 0 && !isHeavenly(ctx)) {
+      const before = concealed.slice();
+      before.splice(at, 1);
+      singleWait = winningTiles(before, exposed).length === 1;
+    }
+
     let best = null;
     for (const dec of decs) {
-      const s = scoreDecomposition(dec, exposed, concealed, ctx);
+      const s = scoreDecomposition(dec, exposed, ctx, singleWait);
       if (!best || s.tai > best.tai) best = s;
     }
-    return best;
+    return withDealer(best, ctx);
   }
 
-  function add(bd, name, tai) { if (tai) bd.push({ name, tai }); }
+  // 花胡:'八仙過海'(自己湊滿八張花)或 '七搶一'(搶別人摸到的第八張)
+  function scoreFlowerWin(name, ctx) {
+    const s = { tai: 8, breakdown: [{ name, tai: 8 }], decomposition: null };
+    return withDealer(s, Object.assign({}, ctx, { selfDraw: name === '八仙過海' }));
+  }
 
-  function scoreDecomposition(dec, exposed, concealed, ctx) {
+  const isHeavenly = (ctx) => !!(ctx.isFirstDraw && ctx.selfDraw && (ctx.seatIndex || 0) === ctx.dealerIndex);
+
+  function scoreDecomposition(dec, exposed, ctx, singleWait) {
     const bd = [];
-    // full meld list (exposed + concealed decomposition), pair separate
-    const allMelds = exposed.map((m) => ({
-      type: m.type, subtype: m.subtype, tiles: m.tiles.slice(), concealed: !!m.concealed,
-    })).concat(dec.melds.map((m) => ({ type: m.type, tiles: m.tiles, concealed: true })));
+    const add = (name, tai) => { if (tai) bd.push({ name, tai }); };
+    const many = (name, n, each) => add(n > 1 ? name + 'x' + n : name, n * each);
+    const selfDraw = !!ctx.selfDraw;
+    const winTile = ctx.winTile || null;
+    const flowers = ctx.flowers || [];
     const pair = dec.pair;
 
-    const menClean = exposed.every((m) => m.concealed); // no claimed (吃碰明槓) melds
-    const selfDraw = !!ctx.selfDraw;
-
-    // 自摸
-    if (selfDraw) add(bd, '自摸', 1);
-    // 門清:放槍門清=門前清1;門清自摸=門前清1+自摸1+不求人1=3台(官方 Star31)
-    if (menClean) add(bd, '門前清', 1);
-    if (menClean && selfDraw) add(bd, '不求人', 1);
-
-    // 花牌:每花 1 台;正花(對應座位)不額外,但花槓 +2
-    const flowers = ctx.flowers || [];
-    if (flowers.length) add(bd, `花牌x${flowers.length}`, flowers.length);
-    const seasons = flowers.filter((f) => +f[1] <= 4).length;
-    const gents = flowers.filter((f) => +f[1] >= 5).length;
-    if (seasons === 4) add(bd, '四季(花槓)', 2);
-    if (gents === 4) add(bd, '四君子(花槓)', 2);
-    if (flowers.length === 0) add(bd, '無花', 1);
-
-    // meld-composition based
-    const pungs = allMelds.filter((m) => m.type === 'pung' || m.type === 'kong');
-    const chows = allMelds.filter((m) => m.type === 'chow');
-    const allPung = pungs.length === 5;
-    const allChow = chows.length === 5;
-
-    // 碰碰胡
-    if (allPung) add(bd, '碰碰胡', 4);
-
-    // 槓:明槓(大明槓/加槓)1台、暗槓2台(官方 Star31)
-    for (const m of allMelds) {
-      if (m.type === 'kong') add(bd, m.subtype === 'an' ? '暗槓' : '明槓', m.subtype === 'an' ? 2 : 1);
+    const pungs = [], chows = [];
+    let big = 0, small = 0, ownTriplets = 0;     // 槓牌 / 暗槓 / 暗刻
+    for (const m of exposed) {
+      if (m.type === 'chow') { chows.push(m); continue; }
+      pungs.push(m);
+      if (m.type === 'kong') { if (m.subtype === 'an') small++; else big++; }
+      if (m.concealed) ownTriplets++;
     }
-
-    // 聽牌型(依胡的那張在此拆解中的位置):單吊/嵌張/邊張/兩面/雙碰
-    const wait = classifyWait(dec, ctx.winTile);
-    if (wait === 'pair') add(bd, '單吊', 1);
-    else if (wait === 'kanchan') add(bd, '嵌張', 1);
-    else if (wait === 'edge') add(bd, '邊張', 1);
-
-    // 平胡(嚴格):放槍胡 + 全順 + 對子非字 + 兩面聽
-    if (!selfDraw && allChow && !isHonor(pair) && wait === 'open') add(bd, '平胡', 2);
-
-    // 暗刻數 (concealed pung/kong, 自摸的門清刻或原本暗刻)
-    const concealedPungs = pungs.filter((m) => m.concealed).length;
-    if (concealedPungs === 3) add(bd, '三暗刻', 2);
-    else if (concealedPungs === 4) add(bd, '四暗刻', 5);
-    else if (concealedPungs === 5) add(bd, '五暗刻', 8);
-
-    // 花色 (清/混一色) — consider suited tiles only
-    const suitsUsed = new Set();
-    let hasHonor = false;
-    const scanTiles = allMelds.flatMap((m) => m.tiles).concat([pair, pair]);
-    for (const t of scanTiles) {
-      if (isHonor(t)) hasHonor = true;
-      else if (isSuited(t)) suitsUsed.add(suitOf(t));
+    for (const m of dec.melds) {
+      if (m.type === 'chow') { chows.push(m); continue; }
+      pungs.push(m);
+      // 胡別人打的牌時,能當成碰的就當成碰:那一副不是暗刻
+      if (selfDraw || m.tiles[0] !== winTile) ownTriplets++;
     }
-    if (suitsUsed.size === 1 && !hasHonor) add(bd, '清一色', 8);
-    else if (suitsUsed.size === 1 && hasHonor) add(bd, '混一色', 4);
-    else if (suitsUsed.size === 0 && hasHonor) add(bd, '字一色', 16);
-    // 缺一門非官方台種,已移除
+    const closed = exposed.every((m) => m.concealed);   // 暗槓不影響門清
+    const allTiles = [pair];
+    for (const m of pungs) allTiles.push(m.tiles[0]);
+    for (const m of chows) allTiles.push(m.tiles[0]);
+    const suits = new Set(allTiles.filter(isSuited).map(suitOf));
+    const honors = allTiles.some(isHonor);
 
-    // 三元牌 (中發白):大/小三元「取代」個別三元刻,不重複計
-    const dragonPungs = pungs.filter((m) => DRAGON_NAMES[m.tiles[0]]);
-    const dragonPair = DRAGON_NAMES[pair] ? 1 : 0;
-    if (dragonPungs.length === 3) add(bd, '大三元', 8);
-    else if (dragonPungs.length === 2 && dragonPair) add(bd, '小三元', 4);
-    else for (const d of dragonPungs) add(bd, DRAGON_NAMES[d.tiles[0]] + '(三元刻)', 1);
+    const dragons = pungs.filter((m) => DRAGON_NAMES[m.tiles[0]]);
+    const winds = pungs.filter((m) => WIND_NAMES[m.tiles[0]]);
+    const bigDragons = dragons.length === 3, smallDragons = dragons.length === 2 && !!DRAGON_NAMES[pair];
+    const bigWinds = winds.length === 4, smallWinds = winds.length === 3 && !!WIND_NAMES[pair];
 
-    // 風牌:大/小四喜「取代」個別自風/場風刻,不重複計。自風相對莊家(莊=東)
-    const seatWind = SEAT_WIND[(((ctx.seatIndex || 0) - (ctx.dealerIndex || 0)) + 4) % 4];
-    const roundWind = ctx.roundWind || 'z1';
-    const windPungs = pungs.filter((m) => WIND_NAMES[m.tiles[0]]);
-    const windPairIsWind = WIND_NAMES[pair] ? 1 : 0;
-    if (windPungs.length === 4) add(bd, '大四喜', 16);
-    else if (windPungs.length === 3 && windPairIsWind) add(bd, '小四喜', 8);
-    else for (const w of windPungs) {
-      if (w.tiles[0] === seatWind) add(bd, '自風' + WIND_NAMES[w.tiles[0]], 1);
-      if (w.tiles[0] === roundWind) add(bd, '場風' + WIND_NAMES[w.tiles[0]], 1);
+    // 以下順序照官方台數表
+    if (!bigDragons && !smallDragons) for (const m of dragons) add('三元牌(' + DRAGON_NAMES[m.tiles[0]] + ')', 1);
+    if (ownTriplets === 3) add('三暗刻', 2);
+    else if (ownTriplets === 4) add('四暗刻', 5);
+    else if (ownTriplets === 5) add('五暗刻', 8);
+    const lastOne = exposed.length === 5 && exposed.every((m) => !m.concealed);
+    if (lastOne) add('全求', 2);
+    if (flowers.filter((f) => +f[1] <= 4).length === 4) add('春夏秋冬', 2);
+    if (flowers.filter((f) => +f[1] >= 5).length === 4) add('梅蘭竹菊', 2);
+    if (suits.size === 1 && honors) add('混一色', 4);
+    if (suits.size + (honors ? 1 : 0) === 1) add('清一色', 8);
+    if (bigDragons) add('大三元', 8);
+    if (smallDragons) add('小三元', 4);
+    if (bigWinds) add('大四喜', 16);
+    if (smallWinds) add('小四喜', 8);
+    if (chows.length === 5 && !selfDraw && !honors && !flowers.length && !singleWait &&
+        dec.melds.some((m) => m.tiles.includes(winTile))) add('平胡', 2);
+    if (pungs.length === 5) add('碰碰胡', 4);
+    if (ctx.isFirstDraw && selfDraw) {
+      if (isHeavenly(ctx)) add('天胡', 24); else add('地胡', 16);
     }
+    if (singleWait && !lastOne) add('獨聽', 1);
+    if (ctx.ready === 'di') add('地聽', 4);
+    if (ctx.ready === 'tian') add('天聽', 8);
+    if (selfDraw && closed) add('門清自摸', 3);
+    else if (selfDraw) add('自摸', 1);
+    else if (closed) add('門清', 1);
+    if (!bigWinds && !smallWinds) for (const m of winds) add('風牌(' + WIND_NAMES[m.tiles[0]] + ')', 1);
+    many('花牌', flowers.length, 1);
+    if (ctx.byLastTile && selfDraw) add('海底撈月', 1);
+    if (ctx.byKongDraw && selfDraw) add('槓上開花', 1);
+    if (ctx.ready === 'ready') add('聽牌', 1);
+    if (ctx.byRobKong) add('搶槓胡', 1);
+    if (!honors && !flowers.length) add('無字無花', 2);
+    many('槓牌', big, 1);
+    many('暗槓', small, 2);
 
-    // 莊家 / 連莊(官方 Star31:連N=N台,累加上限10台)
-    if ((ctx.seatIndex || 0) === (ctx.dealerIndex)) add(bd, '莊家', 1);
-    if (ctx.streak && ctx.streak > 0) add(bd, '連莊' + ctx.streak, Math.min(ctx.streak, 10));
+    return { tai: sumTai(bd), breakdown: bd, decomposition: dec };
+  }
 
-    // 特殊得牌方式
-    if (ctx.byRobKong) add(bd, '搶槓', 1);
-    if (ctx.byKongDraw) add(bd, '槓上開花', 1);
-    if (ctx.byLastTile && selfDraw) add(bd, '海底撈月', 1);
-    if (ctx.byLastTile && !selfDraw) add(bd, '河底撈魚', 1);
+  const sumTai = (list) => list.reduce((a, x) => a + x.tai, 0);
 
-    // 天/地/人胡(起手即胡)
-    if (ctx.isFirstDraw) {
-      if ((ctx.seatIndex || 0) === ctx.dealerIndex && selfDraw) add(bd, '天胡', 24);
-      else if (selfDraw) add(bd, '地胡', 16);
-      else add(bd, '人胡', 8);
+  // 莊家和連莊只算在莊家的輸贏上:winner 或 payer 是莊家才有
+  function dealerTai(o) {
+    const list = [];
+    if (o.dealerIndex == null || (o.winner !== o.dealerIndex && o.payer !== o.dealerIndex)) return list;
+    list.push({ name: '莊家', tai: 1 });
+    const n = Math.min(MAX_STREAK, Math.max(0, Math.floor(+o.streak || 0)));
+    if (n) list.push({ name: '連' + n + '拉' + n, tai: 2 * n });
+    return list;
+  }
+
+  function withDealer(s, ctx) {
+    const winner = ctx.seatIndex || 0, dealerIndex = ctx.dealerIndex, streak = ctx.streak;
+    const drawn = ctx.selfDraw || ctx.loserIndex == null;
+    const everybody = dealerTai({ winner, payer: drawn ? null : ctx.loserIndex, dealerIndex, streak });
+    const extra = ctx.selfDraw && dealerIndex != null && winner !== dealerIndex
+      ? dealerTai({ winner, payer: dealerIndex, dealerIndex, streak }) : null;
+    const breakdown = everybody.concat(s.breakdown);
+    return {
+      tai: sumTai(breakdown), breakdown, decomposition: s.decomposition,
+      dealerExtra: extra ? { tai: sumTai(extra), breakdown: extra } : null,
+    };
+  }
+
+  // 一局的輸贏:result 是 game.result(一家胡、一炮多響、花胡、流局都可以)
+  //   points = base + tai × per;自摸三家付,放槍由放槍的人付給每一個胡的人
+  function payments(result, opts) {
+    const { dealerIndex = null, base = 0, per = 0 } = opts || {};
+    const delta = [0, 0, 0, 0], lines = [];
+    if (!result || result.type !== 'win') return { delta, lines };
+    for (const w of result.winners || []) {
+      const drawn = result.loser == null;
+      for (let from = 0; from < 4; from++) {
+        if (from === w.player || (!drawn && from !== result.loser)) continue;
+        const extra = drawn && from === dealerIndex && w.dealerExtra ? w.dealerExtra.tai : 0;
+        const tai = w.tai + extra, points = base + tai * per;
+        delta[from] -= points;
+        delta[w.player] += points;
+        lines.push({ from, to: w.player, tai, points });
+      }
     }
-    // 聽牌宣告(鎖手):天聽8 / 地聽4 / 一般聽牌1(官方 Star31)
-    if (ctx.ready === 'tian') add(bd, '天聽', 8);
-    else if (ctx.ready === 'di') add(bd, '地聽', 4);
-    else if (ctx.ready === 'ready') add(bd, '聽牌', 1);
-
-    const tai = bd.reduce((a, x) => a + x.tai, 0);
-    return { tai, breakdown: bd, decomposition: dec };
+    return { delta, lines };
   }
 
   // ---- exports ---------------------------------------------
@@ -345,7 +434,7 @@
     buildWall, shuffle, makeRng,
     tileIndex, indexToTile, toCounts,
     enumerate, decompositions, canWin, winningTiles, isTenpai,
-    scoreWin,
+    scoreWin, scoreFlowerWin, dealerTai, payments, TAI_TABLE,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = MJ;

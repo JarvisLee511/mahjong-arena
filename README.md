@@ -1,24 +1,65 @@
 # 該死的賭徒們 · Damn Gamblers 🀄
 
-線上**台灣 16 張麻將** web app —— 開房給 6 位數房號、朋友加入即時對戰、空位自動 AI 補位;支援**換三張(美麻)**開局、託管、一圈/一將賽制與底注選擇。純前端 vanilla JS + Supabase Realtime,無需後端伺服器。
+瀏覽器裡的**台灣十六張麻將**。從抓位、擲骰、砌牌、開門到抓牌補花,照真的牌桌流程來。可以單機打三位電腦,也可以開房間,用 6 碼房號跟朋友打。
 
-**🌐 線上玩:<https://jarvislee511.github.io/mahjong-arena/>**
+**🌐 線上玩:<https://jarvislee511.github.io/mahjong-arena/>**(手機請橫拿)
 
-> Taiwanese 16-tile Mahjong in the browser. Create a room, share the 6-digit code, play in real time with friends (empty seats filled by AI). Vanilla JS + Supabase Realtime, fully static.
+> Taiwanese 16-tile Mahjong in the browser. The whole table ritual is simulated: drawing seats, dice, building and breaking the wall, dealing in fours, flowers. Play against three computer players, or share a 6-character room code and play with friends (hands are end-to-end encrypted). Vanilla JS and canvas, fully static, no build step.
 
-## 玩法
-- **單機**:立即開打,三家 AI(easy / normal / hard,會看牌河防守)。
-- **好友連線**:建立房間 → 分享房號 → 朋友加入;不足四人由 AI 補位。
-- 規則:台式 16 張、吃碰槓、過水、嚴格平胡、單吊/嵌張/邊張/缺一門、大小三元四喜、天聽/地聽、七搶一/八仙過海、一炮多響/一炮一響可選。
+![打到一半的牌桌](docs/table.webp)
 
-## 技術
-- 前端:HTML / CSS / vanilla JS(host 權威、per-seat 私牌視圖)。
-- 連線:Supabase Realtime broadcast(免建表);`?transport=local` 可用 BroadcastChannel 同瀏覽器多分頁測試。
-- 引擎:144 張牌、胡牌判定、聽牌、台數計算,含壓力測試 `node test/stress.js`。
+## 一場牌怎麼開始
 
-## 資源出處 / Credits
-- **牌面**:Wikimedia Commons「SVG Planar illustrations of Mahjong tiles」平面牌組(對應與下載見 `assets/mjtiles/SOURCE.md`)。牌底為本專案 CSS 繪製。
-- **背景音樂**:見 `assets/music/README`(Kevin MacLeod / PeriTune,CC-BY,已標註)。
-- **台語語音**:`assets/audio/`。
+1. **抓位**:四張風牌蓋著洗,擲骰決定誰先抓。抓到東風的坐東位,其他人照東南西北逆時針坐。
+2. **起莊**:東位的人擲三顆骰子,從自己開始逆時針數,數到誰誰就是第一個莊家。
+3. **砌牌**:四家各 18 墩、每墩兩張,一共 144 張。
+4. **開門**:照骰子的點數決定從哪一家、哪一墩開始拿。
+5. **抓牌**:莊家先拿,每次兩墩四張,拿四輪;莊家再多拿一張。
+6. **補花**:從莊家開始輪流補,補完理牌、莊家先打。
 
-各素材授權以其原始頁面為準,使用請遵循對應條款。
+![砌好牌、擲骰起莊](docs/opening.webp)
+
+開局動畫可以選完整、快速或關閉(牌桌左上角的選單)。
+
+## 規則
+
+台數照明星三缺一的十六張台數表(見花見字都算台),另外保留「七搶一」。完整的表和這桌的規則在遊戲裡的「玩法」。重點:
+
+- 牌尾留 16 張不摸,每開一槓再多留一張。
+- 上家打的牌不能明槓;明槓補進來的牌不能自摸。
+- 過水、一炮多響、連莊最多連十、流局莊家連莊。
+- 「聽」要自己宣告,宣告之後手牌鎖住。天聽、地聽另外算台。
+- 可以選換三張、一圈或一將、三種底和台。
+
+## 電腦玩家
+
+三個等級:菜鳥、老手、賭神。只用桌上看得到的資訊,不偷看別人的牌。賭神會估算每一種打法的胡牌機會、台數和放槍的代價。
+
+## 連線
+
+- 房主的裝置主持整場牌局,其他人只收到自己看得到的畫面。中間經過 Supabase Realtime 廣播,不需要資料表。
+- 手牌和動作用 WebCrypto(ECDH + AES-GCM)加密,每位朋友一把鑰匙,頻道上的其他人只看得到亂碼。
+- 重新整理、手機睡著、網路斷掉都接得回來;離開的人由電腦接手。
+- 測試時在網址加 `?transport=local`,同一個瀏覽器開好幾個分頁就能連線。
+
+## 程式
+
+| 檔案 | 做什麼 |
+|---|---|
+| `js/engine.js` | 牌、胡牌判定、聽牌、台數、算錢 |
+| `js/game.js` | 一局的流程:抓位、開門、摸打、吃碰槓胡 |
+| `js/match.js` | 一場的帳:分數、莊家、連莊、圈風 |
+| `js/ai.js` | 電腦玩家 |
+| `js/host.js` | 牌局主控,單機和連線共用 |
+| `js/solo.js` `js/online.js` `js/net.js` | 大廳和單機、房間、加密和連線 |
+| `js/table3d.js` `js/opening.js` `js/ui.js` `js/effects.js` | 牌桌、開局動畫、手牌和按鈕、表情和喊聲 |
+| `js/session.js` | 存檔:每個分頁各存各的,關掉網頁也能接著打 |
+
+測試(不用安裝套件):`npm test`,或是單獨跑 `test/` 裡的檔案。
+
+## 素材 / Credits
+
+- **牌面**:碧海风 / Wikimedia Commons,[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hant),經修改。對應表見 `assets/mjtiles/SOURCE.md`。
+- **音樂**:"Hitman" — Kevin MacLeod(incompetech.com);中國風 — PeriTune。皆 CC BY 4.0,見 `assets/music/README.md`。
+- **語音**:`assets/audio/`,自錄。
+- 人物和牌桌的圖是這個專案自己畫的,沒有使用其他麻將遊戲的素材。

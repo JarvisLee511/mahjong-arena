@@ -4,23 +4,31 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0B0E14">
+<meta name="description" content="台灣十六張麻將:抓位、擲骰、砌牌、抓牌照真的流程來,可單機或開房跟朋友打。">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="該死的賭徒們">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta http-equiv="Cache-Control" content="no-store">
 <title>該死的賭徒們 · Damn Gamblers</title>
+<!-- 標題字型不擋畫面:還沒載到就先用系統字 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Ma+Shan+Zheng&family=Zhi+Mang+Xing&family=LXGW+WenKai+TC:wght@700&family=Bebas+Neue&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=43">
-<link rel="stylesheet" href="css/table.css?v=16">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=LXGW+WenKai+TC:wght@700&family=Bebas+Neue&display=swap">
+<link rel="stylesheet" href="css/style.css?v=44">
+<link rel="stylesheet" href="css/table.css?v=17">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.json">
 </head>
 <body>
 
-<!-- ============ LOBBY ============ -->
+<!-- ============ 大廳 ============ -->
 <div id="lobby">
-  <button class="icon-btn" id="btnMusic" data-on="1" title="音樂" style="position:absolute;top:8px;right:14px;z-index:3">♪</button>
+  <div class="lobby-tools">
+    <button class="icon-btn text" type="button" data-help="flow">玩法</button>
+    <button class="icon-btn" id="btnMusic" type="button" data-on="1" aria-label="大廳音樂">♪</button>
+  </div>
   <div class="noir-spot"></div>
   <div class="noir-suits" aria-hidden="true">♠ ♥ ♦ ♣</div>
   <canvas class="coin-canvas" id="coinCanvas" aria-hidden="true"></canvas>
@@ -37,161 +45,121 @@
   <div class="lobby-card">
     <div class="lob-col">
       <div class="seg" id="ruleSeg">
-        <button data-rule="std" class="on">十六張</button>
-        <button data-rule="swap">換三張(美麻)</button>
+        <button type="button" data-rule="std" class="on">十六張</button>
+        <button type="button" data-rule="swap">換三張(美麻)</button>
       </div>
       <div class="seg" id="lvlSeg">
-        <button data-lvl="easy">電腦·菜鳥</button>
-        <button data-lvl="normal" class="on">電腦·老手</button>
-        <button data-lvl="hard">電腦·賭神</button>
+        <button type="button" data-lvl="easy">電腦·菜鳥</button>
+        <button type="button" data-lvl="normal" class="on">電腦·老手</button>
+        <button type="button" data-lvl="hard">電腦·賭神</button>
       </div>
       <div class="seg" id="lenSeg">
-        <button data-len="round" class="on">一圈(4莊)</button>
-        <button data-len="game">一將(東南西北)</button>
+        <button type="button" data-len="round" class="on">一圈(4莊)</button>
+        <button type="button" data-len="game">一將(東南西北)</button>
       </div>
       <div class="seg" id="stakeSeg">
-        <button data-stake="30/10" class="on">底30/台10</button>
-        <button data-stake="50/20">底50/台20</button>
-        <button data-stake="100/50">底100/台50</button>
+        <button type="button" data-stake="30/10" class="on">底30/台10</button>
+        <button type="button" data-stake="50/20">底50/台20</button>
+        <button type="button" data-stake="100/50">底100/台50</button>
       </div>
-      <div class="hint" id="lobbyHint">單機:你 + 3 位電腦,馬上開打。<br>連線房:房主選好設定開房,朋友輸房號入座。</div>
+      <div class="hint" id="lobbyHint">單機:你和三位電腦,從抓位、擲骰開始打。<br>連線:房主選好設定開房,朋友輸房號入座。</div>
     </div>
     <div class="lob-col">
-      <button class="btn" id="btnSolo">單機開打(電腦補位)</button>
+      <button class="btn" id="btnContinue" type="button" hidden>繼續上次的牌局</button>
+      <button class="btn" id="btnBackRoom" type="button" hidden>回到房間</button>
+      <button class="btn" id="btnSolo" type="button">單機開打(電腦補位)</button>
       <div class="field" id="nameField">
-        <input id="nameInput" maxlength="8" placeholder="你的暱稱(連線用)" autocomplete="off" spellcheck="false">
+        <input id="nameInput" maxlength="8" placeholder="你的暱稱(連線用)" aria-label="你的暱稱" autocomplete="off" spellcheck="false">
       </div>
       <div class="row">
-        <button class="btn red" id="btnCreate">建立房間</button>
-        <button class="btn ghost" id="btnJoinToggle">輸入房號加入</button>
+        <button class="btn red" id="btnCreate" type="button">建立房間</button>
+        <button class="btn ghost" id="btnJoinToggle" type="button">輸入房號加入</button>
       </div>
       <div class="field" id="joinField" style="display:none">
-        <input id="codeInput" placeholder="6 碼房號" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
-        <button class="btn" id="btnJoin">加入</button>
+        <input id="codeInput" placeholder="6 碼房號" aria-label="6 碼房號" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
+        <button class="btn" id="btnJoin" type="button">加入</button>
       </div>
     </div>
   </div>
-  <div class="credits">音樂:Hitman — Kevin MacLeod (incompetech.com) · 中國風 — PeriTune,皆 CC BY 4.0</div>
+  <div class="credits">音樂:Hitman — Kevin MacLeod (incompetech.com) · 中國風 — PeriTune,皆 CC BY 4.0　牌面:碧海风 / Wikimedia Commons,CC BY-SA 4.0,經修改</div>
 </div>
 
-<!-- ============ TABLE ============ -->
+<!-- ============ 牌桌 ============ -->
 <div id="app">
-  <div class="table">
-    <div class="hud">
-      <button class="icon-btn" id="btnLeave" title="離開">✕</button>
-      <button class="icon-btn" id="btnGear" title="設定">⚙</button>
-      <span class="pill" id="selfInfo"></span>
-      <span class="pill" id="pillCode" style="display:none"></span>
-      <button class="icon-btn" id="btnSound" title="音效">♪</button>
-      <button class="icon-btn" id="btnAuto" title="託管(自動摸打)">»</button>
-      <button class="icon-btn" id="btnEmote" title="喊話">…</button>
-    </div>
-    <div id="emotePanel"></div>
-    <div id="settingsPanel">
-      <div class="set-title">音量設定</div>
-      <label class="set-row">電腦報牌<input type="range" id="volTts" min="0" max="100"></label>
-      <label class="set-row">背景音樂<input type="range" id="volBgm" min="0" max="100"></label>
-      <label class="set-row">自錄語音<input type="range" id="volVoice" min="0" max="100"></label>
-      <div class="set-hint">自錄語音=你錄的吃/碰/槓/胡/自摸</div>
-    </div>
+  <div class="scene" aria-hidden="true"></div>
+  <!-- 坐在桌子後面的三個人(1 下家 · 2 對家 · 3 上家) -->
+  <div class="who at2" id="who2" aria-hidden="true"><div class="fig"></div></div>
+  <div class="who at3" id="who3" aria-hidden="true"><div class="fig"></div></div>
+  <div class="who at1" id="who1" aria-hidden="true"><div class="fig"></div></div>
+  <canvas id="tableBase" aria-hidden="true"></canvas>
+  <canvas id="tableLive" role="img" aria-label="牌桌:四家的牌河、吃碰槓和牌山"></canvas>
 
-    <div class="opp seat-top"    id="seatTop"></div>
-    <div class="opp seat-left"   id="seatLeft"></div>
-    <div class="opp seat-right"  id="seatRight"></div>
+  <div class="plate at2" id="plate2"><div class="plate-row"><i class="wind"></i><span class="name"></span><i class="dealer-tag"></i></div><div class="plate-row"><span class="score"></span><span class="flowers"></span></div></div>
+  <div class="plate at3" id="plate3"><div class="plate-row"><i class="wind"></i><span class="name"></span><i class="dealer-tag"></i></div><div class="plate-row"><span class="score"></span><span class="flowers"></span></div></div>
+  <div class="plate at1" id="plate1"><div class="plate-row"><i class="wind"></i><span class="name"></span><i class="dealer-tag"></i></div><div class="plate-row"><span class="score"></span><span class="flowers"></span></div></div>
 
-    <div class="center">
-      <div class="mwall top" id="wallT"></div>
-      <div class="mwall bottom" id="wallB"></div>
-      <div class="mwall left" id="wallL"></div>
-      <div class="mwall right" id="wallR"></div>
-      <div class="wallpile" id="wallpile">
-        <div class="rw" id="roundWind">東風圈</div>
-        <div class="wall" id="wallCount">64<small> 張</small></div>
-        <div class="dice" id="dice"></div>
-      </div>
-      <div class="pond" id="pond"></div>
-    </div>
+  <div class="tools">
+    <button class="tool" id="btnMenu" type="button" aria-label="選單"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button class="tool" id="btnAuto" type="button" aria-pressed="false">託管</button>
+    <button class="tool" id="btnEmote" type="button">喊話</button>
+  </div>
+  <div class="pill" id="roundPill"><b class="round"></b><span class="left"></span><span class="dice" role="img"></span><span class="room" id="pillCode"></span></div>
 
-    <div class="self">
-      <div class="tenpai-bar" id="tenpaiBar"></div>
-      <div class="self-flowers" id="myFlowers"></div>
-      <div class="player-rack">
-        <div class="self-melds" id="myMelds"></div>
-        <div class="hand" id="myHand"></div>
-      </div>
-      <div class="actions" id="actions"></div>
-    </div>
-    <div class="selfbar" id="selfBar"></div>
+  <div class="band" id="band">
+    <div class="hint-box" id="hint"></div>
+    <div class="clock" id="clock" hidden></div>
+    <button class="btn go" id="swapGo" type="button" hidden>傳給下家</button>
+    <div class="acts" id="acts"></div>
+  </div>
+  <div class="rack"><div class="my-melds" id="myMelds"></div><div class="my-hand" id="myHand"></div></div>
+  <div class="my-bar" id="myBar"><i class="wind"></i><i class="dealer-tag"></i><span class="name"></span><span class="score"></span><span class="flowers"></span><span class="state"></span></div>
+
+  <div id="opening"></div>
+  <div id="linkNote" role="status" hidden></div>
+
+  <div class="panel" id="emotePanel"></div>
+  <div class="panel" id="menuPanel">
+    <div class="panel-title">聲音</div>
+    <label class="set-row">電腦報牌<input type="range" id="volTts" min="0" max="100"></label>
+    <label class="set-row">背景音樂<input type="range" id="volBgm" min="0" max="100"></label>
+    <label class="set-row">自錄語音<input type="range" id="volVoice" min="0" max="100"></label>
+    <div class="panel-title">桌布</div>
+    <div class="seg3" id="segFelt"><button type="button" data-v="red">棗紅</button><button type="button" data-v="green">墨綠</button><button type="button" data-v="blue">寶藍</button></div>
+    <div class="panel-title">開局動畫</div>
+    <div class="seg3" id="segOpening"><button type="button" data-v="full">完整</button><button type="button" data-v="quick">快速</button><button type="button" data-v="off">關閉</button></div>
+    <div class="panel-title">出牌</div>
+    <div class="seg3" id="segTap"><button type="button" data-v="two">點兩下</button><button type="button" data-v="one">點一下</button></div>
+    <div class="panel-row"><button class="btn ghost" id="btnSound" type="button">聲音:開</button><button class="btn ghost" type="button" data-help="tai">台數表</button></div>
+    <button class="btn red" id="btnLeave" type="button">離開牌局</button>
   </div>
 </div>
 
-<!-- portrait rotate hint (only shown after entering the table) -->
+<!-- 直拿手機時的提醒 -->
 <div id="rotate">
-  <div class="phone">📱</div>
-  <div class="neon" style="font-size:24px">請將手機橫放</div>
-  <div class="hint">麻將四方位,橫著打才過癮</div>
+  <svg class="phone" viewBox="0 0 48 80" aria-hidden="true"><rect x="3" y="3" width="42" height="74" rx="8"/><path d="M19 69h10"/></svg>
+  <p class="rotate-big">請把手機橫過來</p>
+  <p class="hint">四家的牌要橫著才看得清楚</p>
 </div>
 
-<!-- 擲骰決莊 -->
-<div id="diceRoll">
-  <div class="dice-box">
-    <div class="dice-3d"><span id="dieA">⚄</span><span id="dieB">⚁</span></div>
-    <div class="dice-say" id="diceSay">擲骰定莊…</div>
-  </div>
-</div>
-
-<!-- 台味胡牌動畫 -->
 <div id="winanim"></div>
+<div id="result"><div class="result-card" id="resultCard" role="dialog" aria-label="結算"></div></div>
 
-<!-- toast + result overlays injected here -->
-<div id="result">
-  <div class="result-card" id="resultCard"></div>
-</div>
-
-<script>
-/* 明星3缺一式「手牌驅動」尺寸:手牌整排撐滿螢幕寬(17 張),牌越大越好但不溢出。
-   算出單張牌寬高寫進 --tile-w/--tile-h,牌桌所有牌(手牌/副露/牌河/牌背)都由它衍生。 */
-(function () {
-  var N = 18;                 // 17 張 + 摸牌間隔 + 牌縫
-  var RATIO = 1.72;           // 牌高/牌寬
-  function fit() {
-    var vv = window.visualViewport;
-    var vw = window.innerWidth;
-    var vh = vv ? vv.height : window.innerHeight;
-    // iOS Safari 的底部工具列/主頁指示區會蓋住 position:fixed 底部元素 → 按鈕被工具列吃掉觸擊,
-    // 要往上一點才點得到。用「可視視窗」高度定義 App 高度,讓底部按鈕永遠落在可觸擊範圍內。
-    document.documentElement.style.setProperty('--app-h', Math.round(vh) + 'px');
-    document.documentElement.style.setProperty('--app-top', Math.round(vv ? vv.offsetTop : 0) + 'px');
-    var css = getComputedStyle(document.documentElement);
-    var safeLeft = parseFloat(css.getPropertyValue('--safe-left')) || 0;
-    var safeRight = parseFloat(css.getPropertyValue('--safe-right')) || 0;
-    var usableWidth = Math.min(vw - safeLeft - safeRight - 10, 1120);
-    var wByWidth = usableWidth / N;
-    var h = Math.min(wByWidth * RATIO, vh * 0.20, 108);
-    var w = h / RATIO;
-    document.documentElement.style.setProperty('--tile-w', w.toFixed(2) + 'px');
-    document.documentElement.style.setProperty('--tile-h', h.toFixed(2) + 'px');
-  }
-  window.MJLayout = window.MJLayout || {};
-  window.MJLayout.fitTiles = fit;
-  window.addEventListener('resize', fit);
-  window.addEventListener('orientationchange', fit);
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', fit);
-    window.visualViewport.addEventListener('scroll', fit);   // 工具列滑出/滑入 → offsetTop 變動
-  }
-  fit();
-})();
-</script>
-<script src="js/tiles-art.js?v=28"></script>
-<script src="js/engine.js?v=29"></script>
-<script src="js/game.js?v=33"></script>
-<script src="js/session.js?v=3"></script>
-<script src="js/ai.js?v=28"></script>
-<script src="js/sound.js?v=39"></script>
-<script src="js/characters.js?v=1"></script>
-<script src="js/ui.js?v=46"></script>
-<script src="js/net.js?v=35"></script>
-<script src="js/online.js?v=41"></script>
+<script src="js/tiles-art.js?v=29"></script>
+<script src="js/engine.js?v=30"></script>
+<script src="js/game.js?v=34"></script>
+<script src="js/match.js?v=1"></script>
+<script src="js/session.js?v=4"></script>
+<script src="js/ai.js?v=29"></script>
+<script src="js/sound.js?v=40"></script>
+<script src="js/busts.js?v=1"></script>
+<script src="js/characters.js?v=2"></script>
+<script src="js/table3d.js?v=1"></script>
+<script src="js/ui.js?v=47"></script>
+<script src="js/opening.js?v=1"></script>
+<script src="js/effects.js?v=1"></script>
+<script src="js/host.js?v=1"></script>
+<script src="js/solo.js?v=1"></script>
+<script src="js/net.js?v=36"></script>
+<script src="js/online.js?v=42"></script>
 </body>
 </html>

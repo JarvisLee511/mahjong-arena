@@ -28,17 +28,18 @@
     o.connect(g); g.connect(a.destination);
     o.start(); o.stop(a.currentTime + dur + 0.02);
   }
-  // filtered noise burst (clack)
-  function clack(gain) {
+  // filtered noise burst (clack);freq 越高越清脆,late = 幾秒後響
+  function clack(gain, freq, late) {
     const a = ac(); if (!a || !enabled) return;
-    const n = a.sampleRate * 0.05, buf = a.createBuffer(1, n, a.sampleRate);
+    const n = Math.round(a.sampleRate * 0.05), buf = a.createBuffer(1, n, a.sampleRate);
     const d = buf.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
     const src = a.createBufferSource(); src.buffer = buf;
-    const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 0.8;
+    const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq || 2200; f.Q.value = 0.8;
     const g = a.createGain(); g.gain.value = gain ?? 0.25;
-    src.connect(f); f.connect(g); g.connect(a.destination); src.start();
+    src.connect(f); f.connect(g); g.connect(a.destination); src.start(a.currentTime + (late || 0));
   }
+  const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
 
   const FX = {
     draw() { tone(520, 0.08, 'sine', 0.10); },
@@ -48,6 +49,12 @@
     kong() { tone(240, 0.18, 'square', 0.18, 120); },
     chow() { tone(420, 0.10, 'triangle', 0.14, 520); },
     tick() { tone(880, 0.04, 'sine', 0.08); },
+    // 開局:洗牌的嘩啦聲、疊牌、翻牌、骰子在手裡搖、骰子落桌
+    mix() { for (let i = 0; i < 13; i++) clack(rnd(0.05, 0.14), rnd(1500, 3400), i * 0.03 + rnd(0, 0.02)); },
+    stack() { clack(0.16, 1700); clack(0.10, 2500, 0.035); },
+    flip() { clack(0.16, 2800); },
+    dice() { for (let i = 0; i < 5; i++) clack(0.09, rnd(3000, 4200), i * 0.045); },
+    die() { clack(0.15, rnd(2600, 3800)); },
     hu() { [660, 880, 1180].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.2), i * 90)); },
     win() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'triangle', 0.22), i * 110)); },
     lose() { tone(300, 0.4, 'sawtooth', 0.15, 120); },
@@ -280,19 +287,16 @@
 
   // ---- background music (原創,零版權) -------------------------
   // 'lobby' = 戲劇賭場氛圍(賭神那種感覺,原創);'game' = 中國風輕音樂(音量壓低於人聲)。
-  // 兩條音軌在載入腳本時先建立，手機上的第一次手勢可直接 play，不需等待 fetch。
+  // 音樂檔很大(8 MB + 3 MB):要播才下載,換一首就把前一首從記憶體放掉。
   const BGM_FILES = { lobby: 'lobby.mp3', game: 'game.mp3' };
   const BGM_VOL = { lobby: 0.3, game: 0.049 };      // 音檔基準音量(用戶指定×0.6;滑桿 0.5 = 此值)
   const SYNTH_VOL = { lobby: 0.096, game: 0.014 };  // WebAudio 合成備援基準(同步×0.6)
-  const bgmTracks = {};
-  if (typeof Audio !== 'undefined') {
-    Object.keys(BGM_FILES).forEach((kind) => {
-      const audio = new Audio('assets/music/' + BGM_FILES[kind]);
-      audio.preload = 'auto';
-      audio.loop = true;
-      try { audio.load(); } catch (e) {}
-      bgmTracks[kind] = audio;
-    });
+  const bgmTracks = {};              // 只有 WebAudio 不能用時才會建立 <audio>
+  function bgmTrack(kind) {
+    if (!bgmTracks[kind] && typeof Audio !== 'undefined') {
+      const audio = new Audio('assets/music/' + BGM_FILES[kind]); audio.loop = true; bgmTracks[kind] = audio;
+    }
+    return bgmTracks[kind];
   }
   let bgmOn = false, bgmKind = null, bgmAudio = null, bgmTimer = null, bgmGain = null;
   let bgmGeneration = 0;
@@ -354,12 +358,14 @@
     kind = kind || 'lobby';
     if (!enabled || (bgmOn && bgmKind === kind)) return;
     bgmStop(); bgmOn = true; bgmKind = kind;
+    Object.keys(BGM_FILES).forEach((k) => { if (k !== kind) delete buffers['bgm:' + k]; });
     const a = ac();
     const generation = bgmGeneration;
     const bus = ensureBgmBus();
     if (a && bus) {
       bus.gain.value = BGM_VOL[kind] * mul('bgm');
       loadBuffer('bgm:' + kind, 'assets/music/' + BGM_FILES[kind]).then((buf) => {
+        if (bgmKind && bgmKind !== kind) delete buffers['bgm:' + kind];      // 還沒載完就換了另一首
         if (!bgmOn || bgmKind !== kind || generation !== bgmGeneration) return;
         if (!buf) { bgmElementFallback(kind, generation); return; }
         try {
@@ -375,7 +381,7 @@
   // 無 WebAudio / fetch 失敗(file:// 直開)才退回 <audio> 元素播放
   function bgmElementFallback(kind, generation) {
     if (!bgmOn || bgmKind !== kind || generation !== bgmGeneration) return;
-    const audio = bgmTracks[kind];
+    const audio = bgmTrack(kind);
     if (!audio) { startSynth(kind, generation); return; }
     bgmAudio = audio;
     bgmAudio.volume = capped(BGM_VOL[kind] * mul('bgm'));
