@@ -18,7 +18,7 @@
     let order = [0, 1, 2, 3];                        // 座位 → 第幾個人(抓位之後會換)
     let M = null, G = null, last = null;             // 一場的帳、這一局、這一局的輸贏
     let run = 0, step = 0, ready = false, closed = false;    // run 換了,舊的計時器就作廢
-    let timer = null, hurry = null, waitKey = '', deadline = 0, extra = 0, remotePick = null, held = false;
+    let timer = null, hurry = null, waitKey = '', deadline = 0, extra = 0, remotePick = null, early = {}, held = false;
 
     const who = (seat) => people[order[seat]], seated = () => order.map((i) => people[i]);
     const isBot = (seat) => { const q = who(seat); return !!(q.ai || q.away || q.auto); };
@@ -124,7 +124,7 @@
 
     // ---------- 開局 --------------------------------------------
     async function newMatch() {                      // 抓位 → 東位擲骰起莊
-      const id = ++run; clearTimeout(timer); clearTimeout(hurry); ready = false; G = null; last = null; save();
+      const id = ++run; clearTimeout(timer); clearTimeout(hurry); ready = false; G = null; last = null; early = {}; save();
       const draw = GM.newSeatDraw(), show = { at: draw.at, thrower: draw.thrower, dice: draw.dice, east: draw.east, order: draw.order };
       const faces = people.map((q) => ({ name: q.name, bust: q.bust }));
       const mode = V.openingMode();
@@ -149,6 +149,7 @@
       startHand({ dice, thrower: s.eastSeat });
     }
     const waitPick = (i) => new Promise((resolve) => {
+      if (early[i] != null) { resolve(early[i]); return; }
       const id = setTimeout(() => done(null), LIMIT.pick), done = (index) => { clearTimeout(id); remotePick = null; resolve(index); };
       remotePick = { i, done };
     });
@@ -156,7 +157,7 @@
       const id = ++run; clearTimeout(timer); clearTimeout(hurry); last = null; ready = false; step++;
       V.hideResult(); V.clearSelection();
       G = new GM.Game({
-        dealerIndex: M.dealerIndex, roundWind: M.roundWind, streak: M.streak, aiLevel: cfg.lvl, swapMode: cfg.rule === 'swap', allowMultiHu: true,
+        dealerIndex: M.dealerIndex, roundWind: M.roundWind, streak: M.streak, aiLevel: cfg.lvl, swapMode: cfg.rule === 'swap', allowMultiHu: true, house: cfg.house,
         dice: first ? first.dice : undefined, firstHand: !!first,
       });
       const thrower = first ? first.thrower : M.dealerIndex, mine = order.indexOf(0), mode = V.openingMode();
@@ -165,7 +166,7 @@
       await Opening.stop();
       await Opening.deal({ script: Opening.scriptOf(G, mine, thrower), view: viewOf(mine), mode, ask: !timed() && !people[0].auto, skippable: !timed() });
       if (id !== run || closed) return;
-      G.onEvent = (type, p) => emit(Effects.fromEvent(type, p, seated()));
+      G.onEvent = (type, p) => emit(Effects.fromEvent(type, p, seated(), G.house));
       ready = true; T.speed = fast() ? 5 : 1;
       if (G.phase === 'over') G.onEvent('win', G.result);    // 發牌時就花胡
       advance();
@@ -174,7 +175,7 @@
     // ---------- 給外面用 ----------------------------------------
     return {
       newMatch, intent, resync,
-      picked(i, index) { if (remotePick && remotePick.i === i) remotePick.done(index); },
+      picked(i, index) { if (remotePick && remotePick.i === i) remotePick.done(index); else if (index != null) early[i] = index; },      // 朋友的畫面比我快:先記著,輪到他再用
       // 有人斷線、回來、離開、開關託管:重新決定現在等誰
       refresh() { if (!G || !ready || closed || held) return; if (G.phase === 'over') { push(); return; } run++; advance(); },
       // 房主自己斷線:牌局先停住,連回來再繼續(時間重新算)
@@ -183,7 +184,7 @@
       restore(s) {
         order = Array.isArray(s.order) ? s.order : [0, 1, 2, 3]; step = (s.step | 0) + 1; last = s.last || null;
         if (!s.match || !s.game) { newMatch(); return; }
-        M = Match.restore(s.match); G = GM.Game.fromState(s.game, { onEvent: (type, p) => emit(Effects.fromEvent(type, p, seated())) });
+        M = Match.restore(s.match); G = GM.Game.fromState(s.game, { onEvent: (type, p) => emit(Effects.fromEvent(type, p, seated(), G.house)) });
         ready = true; run++;
         if (G.phase === 'over') finish(true); else advance();
       },

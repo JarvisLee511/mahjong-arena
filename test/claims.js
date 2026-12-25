@@ -402,6 +402,75 @@ test('a declared (locked) hand may only discard the drawn tile and cannot claim 
   assertInventory(game, 'locked hand claim');
 });
 
+const PAIRS = 'p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 s9 s9 z2 z2 z5 z5';      // 八對:開了哩咕哩咕就聽這八種
+test('哩咕哩咕: the discard can be taken only when the table plays it, and 碰 stays possible either way', () => {
+  for (const on of [false, true]) {
+    const game = rigGame({ hands: { 0: tiles(PAIRS) }, discards: { 1: ['z5'] } });
+    game.house = MJ.houseOf({ ligu: on });
+    assert.deepEqual(game.waitsOf(0), on ? tiles('p1 p3 p4 p6 p7 s9 z2 z5') : []);
+    openDiscardClaim(game, 1, 'z5');
+    assert.deepEqual(game.claimActions(0).map((o) => o.type), on ? ['hu', 'pung'] : ['pung']);
+    if (!on) continue;
+    game.declareClaim(0, { type: 'hu' });
+    assert.equal(game.result.winners[0].tai, game.result.winners[0].breakdown.reduce((n, b) => n + b.tai, 0));
+    assert.ok(game.result.winners[0].breakdown.some((b) => b.name === '哩咕哩咕' && b.tai === 8));
+  }
+});
+test('哩咕哩咕: 自摸, 聽, and 過水 work the same as for any other hand', () => {
+  const game = rigGame({ hands: { 0: tiles(PAIRS + ' m1') }, discards: { 1: ['z5'] }, turn: 0 });
+  game.house = MJ.houseOf({ ligu: true }); game.players[0]._drawn = 'm1'; game.claimed = true;
+  assert.deepEqual(game.tenpaiKeepingDiscards(0), ['m1']);
+  assert.ok(game.actActions(0).some((a) => a.type === 'ready'));
+  game.applyAct(0, { type: 'discard', tile: 'm1', ready: true });
+  assert.equal(game.ready[0], 'ready');
+  const pass = rigGame({ hands: { 0: tiles(PAIRS) }, discards: { 1: ['z5'] } });
+  pass.house = MJ.houseOf({ ligu: true }); openDiscardClaim(pass, 1, 'z5'); pass.declareClaim(0, { type: 'pass' });
+  assert.equal(pass.furiten[0], true, '放棄哩咕哩咕也是過水');
+  const own = rigGame({ hands: { 0: tiles(PAIRS + ' z5') }, turn: 0 });
+  assert.ok(!own.actActions(0).some((a) => a.type === 'tsumo'));
+  own.house = MJ.houseOf({ ligu: true }); own.players[0]._drawn = 'z5';
+  assert.ok(own.actActions(0).some((a) => a.type === 'tsumo'));
+  own.applyAct(0, { type: 'tsumo' });
+  assert.ok(own.result.winners[0].breakdown.some((b) => b.name === '哩咕哩咕'));
+});
+test('豹子 and 骰規 follow the dice of the hand, for 花胡 as well; the money is three times as much', () => {
+  const win = (house, dice) => {
+    const game = rigGame({ hands: { 0: tiles('m1 m2 m3 m4 m5 m6 m7 m8 m9 p1 p2 p3 s1 s2 s3 z1') }, discards: { 1: ['z1'] } });
+    game.house = MJ.houseOf(house); game.dice = dice; openDiscardClaim(game, 1, 'z1'); game.declareClaim(0, { type: 'hu' });
+    return game.result;
+  };
+  const pay = (r) => MJ.payments(r, { dealerIndex: 0, base: 30, per: 10 }).delta[0];
+  const plain = win({}, [1, 1, 1]), both = win({ leopard: true, dice: true }, [1, 1, 1]), three = win({ leopard: true }, [2, 2, 2]);
+  assert.equal(plain.times, 1); assert.equal(both.times, 3); assert.equal(both.winners[0].tai, plain.winners[0].tai + 1);
+  assert.equal(pay(three), pay(plain) * 3); assert.equal(pay(both), (pay(plain) + 10) * 3);
+  assert.equal(win({ dice: true }, [6, 5, 4]).winners[0].tai, plain.winners[0].tai + 2);
+
+  const flower = rigGame({ flowers: { 0: tiles('f1 f2 f3 f4 f5 f6 f7') } });
+  flower.house = MJ.houseOf({ leopard: true, dice: true }); flower.dice = [4, 4, 4]; flower.players[0].flowers.push('f8');
+  assert.ok(flower._checkFlowerWin(0)); assert.equal(flower.result.times, 3);
+  assert.deepEqual(flower.result.winners[0].breakdown.slice(-1), [{ name: '骰子全紅', tai: 1 }]);
+  assert.equal(flower.result.winners[0].tai, 10);                     // 八仙過海 8、莊家 1、全紅 1
+});
+test('the house rules survive saving; a save from before them plays on without', () => {
+  const game = new Game({ rng: MJ.makeRng(3), house: { ligu: true, leopard: true, dice: 'on' } });
+  assert.deepEqual(game.house, { leopard: true, dice: false, ligu: true, migi: false });
+  const state = game.exportState();
+  assert.deepEqual(Game.fromState(state).house, game.house);
+  delete state.house;
+  assert.deepEqual(Game.fromState(state).house, MJ.houseOf());
+  assert.deepEqual(new Game({ rng: MJ.makeRng(3) }).house, MJ.houseOf());
+});
+test('readyTier tells beforehand what 聽 will be worth', () => {
+  const hand = tiles('m1 m2 m3 m4 m5 m6 m7 m8 m9 s1 s2 s3 z1 z1 p5 p6 z4');
+  const dealer = rigGame({ hands: { 0: hand } });
+  assert.equal(dealer.readyTier(0, 1), 'tian');
+  dealer.applyAct(0, { type: 'discard', tile: 'z4', ready: true }); assert.equal(dealer.ready[0], 'tian');
+  const early = rigGame({ hands: { 0: hand }, discards: { 1: tiles('z2 z3'), 2: tiles('z2 z3'), 3: ['z2'], 0: tiles('z3 m1') } });
+  assert.equal(early.readyTier(0, 1), 'di');                           // 這張是第八張
+  early.players[1].discards.push('s9'); assert.equal(early.readyTier(0, 1), 'ready');
+  dealer.claimed = true; assert.equal(dealer.readyTier(0, 1), 'ready');
+});
+
 test('抓位和起莊完全隨機:坐哪裡、誰當第一個莊家,四個人機率一樣', () => {
   const N = 40000, east = [0, 0, 0, 0], dealer = [0, 0, 0, 0], left = [0, 0, 0, 0];
   for (let i = 0; i < N; i++) {

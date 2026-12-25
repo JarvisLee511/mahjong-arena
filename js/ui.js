@@ -103,6 +103,8 @@
   // 風位是抓位時抓到的,整場不變;莊家另外用「莊」標
   const windOf = (v, p) => WIND[MJ.SEAT_WIND[((p - (v.east || 0)) + 4) & 3]];
   const dealerTag = (v, p) => (p === v.dealerIndex ? '莊' + (v.streak ? '連' + v.streak : '') : '');
+  // 開門的骰子有沒有帶來什麼(豹子、骰規有開才算)。['豹子 ×3', '全紅 +1 台']
+  const diceWords = (dice, house) => { const r = MJ.diceRule(dice, house); return (r.times > 1 ? ['豹子 ×' + r.times] : []).concat(r.items.map((x) => x.name.replace('骰子', '') + ' +' + x.tai + ' 台')); };
 
   function renderView(v, h, opts) {
     opts = opts || {};
@@ -297,7 +299,7 @@
     let any = false;
     for (const [id] of ACTS) {
       const b = $('#act-' + id), on = o[id].length > 0;
-      b.disabled = !on; b.classList.toggle('lit', on); any = any || on;
+      b.disabled = !on; b.hidden = false; b.classList.toggle('lit', on); any = any || on;
       const note = b.querySelector('.act-note');
       note.textContent = id === 'hu' && on && v.phase === 'act' ? '自摸' : id === 'pass' && on && o.pass[0].cancelReady ? '取消' : '';
     }
@@ -355,6 +357,7 @@
       const s = MJ.scoreWin(rest.concat([t]), {
         seatIndex: v.mySeat, dealerIndex: v.dealerIndex, streak: v.streak || 0, loserIndex: v.mySeat === v.dealerIndex ? (v.mySeat + 1) & 3 : [0, 1, 2, 3].find((q) => q !== v.mySeat && q !== v.dealerIndex),
         roundWind: v.roundWind, selfDraw: false, winTile: t, flowers: me.flowers || [], exposedMelds: me.melds || [], ready: ready || null,
+        house: v.house, dice: v.dice,
       });
       return s ? s.tai : null;
     } catch (e) { return null; }
@@ -364,31 +367,42 @@
     const me = v.players[v.mySeat];
     box2.style.marginLeft = (me.flowers || []).length && T.geo ? Math.round(T.flowersEnd() - box.safeL) + 'px' : '';      // 左邊那段桌面擺著自己的花,字排在右邊
     const label = (t, cls) => box2.appendChild(el('span', 'hint-label' + (cls ? ' ' + cls : ''), t));
+    // 一種牌一格:幾台、剩幾張。放不下就先收起左邊按不了的鈕;還是放不下就合成一格,牌全部排出來,寫幾台、共剩幾張
     const chips = (list, rest, ready) => {
-      const wrap = el('div', 'waits');
-      list.forEach((t) => {
-        const left = Math.max(0, 4 - seenCount(v, t)), c = el('div', 'wait' + (left ? '' : ' none')), tai = taiOf(v, rest, t, ready), note = el('span', 'wait-note');
-        if (tai != null) note.appendChild(el('b', '', tai + '台'));
-        note.appendChild(el('span', '', '剩' + left));
-        c.append(tileEl(t, 'mid'), note);
-        wrap.appendChild(c);
-      });
-      box2.appendChild(wrap);
+      const all = list.map((t) => ({ t, left: Math.max(0, 4 - seenCount(v, t)), tai: taiOf(v, rest, t, ready) }));
+      const cell = (some, left) => {
+        const none = !some.some((x) => x.left), c = el('div', 'wait' + (none ? ' none' : '')), note = el('span', 'wait-note');
+        const tai = some.map((x) => x.tai).filter((n) => n != null), lo = Math.min(...tai), hi = Math.max(...tai);
+        some.forEach((x) => c.appendChild(tileEl(x.t, 'mid' + (none || x.left ? '' : ' gone'))));
+        if (tai.length) note.appendChild(el('b', '', (lo === hi ? lo : lo + '–' + hi) + '台'));
+        note.appendChild(el('span', '', left)); c.appendChild(note);
+        return c;
+      };
+      const wrap = el('div', 'waits'), fits = () => wrap.scrollWidth <= wrap.clientWidth + 1;
+      const tuck = () => {                           // 胡和過一直都在,不會收起來
+        const off = ['chow', 'pung', 'kong', 'ready'].map((id) => $('#act-' + id)); off.forEach((b) => { b.hidden = false; });
+        for (const b of off) { if (fits() || !b.disabled) break; b.hidden = true; }
+        return fits();
+      };
+      wrap.append(...all.map((x) => cell([x], '剩' + x.left))); box2.appendChild(wrap);
+      if (tuck()) return;
+      wrap.replaceChildren(cell(all, '共剩' + all.reduce((n, x) => n + x.left, 0)));
+      if (!tuck() && !v.locked && sel) box2.querySelector('.hint-label.on').textContent = '聽';      // 「打 白 聽」太長,要打的那張已經站起來了
     };
     if (v.phase === 'swap') { label(v.swap && v.swap.done ? '換三張' : `換三張 第 ${v.swap ? v.swap.round : 1} / 2 輪:選 3 張傳給下家`); return; }
     if (v.phase === 'over') return;
     if (v.hold) { label('等其他人看完開局…', 'quiet'); return; }
     const mine = v.phase === 'act' && v.turn === v.mySeat;
     if (v.claimSubmitted) { label('已選好,等其他家…', 'quiet'); return; }
-    if (mine && readyMode) label('選一張打出去,就聽牌');
-    else if (v.noSelfWin) label('明槓補進來的牌不能自摸,先打一張', 'quiet');
-    if (v.locked && v.waitsNow && v.waitsNow.length) { label('聽', 'on'); chips(v.waitsNow, handWithoutDrawn(v), 'ready'); return; }
     const sel = selected && selected.slice(0, selected.indexOf('#'));
+    if (mine && readyMode && !sel) label('選一張打出去,就聽牌');
+    else if (v.noSelfWin) label('明槓補進來的牌不能自摸,先打一張', 'quiet');
+    if (v.locked && v.waitsNow && v.waitsNow.length) { label('聽', 'on'); chips(v.waitsNow, handWithoutDrawn(v), v.locked === true ? 'ready' : v.locked); return; }
     if (sel) {
       const rest = (v.myHand || []).slice(), i = rest.indexOf(sel); if (i >= 0) rest.splice(i, 1);
       if (rest.length % 3 === 1) {
-        const w = MJ.winningTiles(rest, me.melds || []);
-        if (w.length) { label('打 ' + MJ.tileName(sel) + ' 聽', 'on'); chips(w, rest, 'ready'); return; }
+        const w = MJ.winningTiles(rest, me.melds || [], !!(v.house && v.house.ligu));
+        if (w.length) { label('打 ' + MJ.tileName(sel) + ' 聽', 'on'); chips(w, rest, v.readyAs || 'ready'); return; }
         if (mine && (v.readyTiles || []).length) label('打 ' + MJ.tileName(sel) + ' 不聽', 'quiet');
       }
       return;
@@ -407,7 +421,7 @@
     setText(bar, '.wind', windOf(v, v.mySeat));
     setText(bar, '.dealer-tag', dealerTag(v, v.mySeat));
     setText(bar, '.name', me.name); setText(bar, '.score', signed(me.score));
-    const kind = { tian: '天聽', di: '地聽', ready: '已聽' }[v.locked === true ? 'ready' : v.locked] || '';
+    const migi = v.house && v.house.migi, kind = { tian: migi ? '咪幾' : '天聽', di: migi ? '咪幾' : '地聽', ready: '已聽' }[v.locked === true ? 'ready' : v.locked] || '';
     setText(bar, '.state', [kind, v.furiten ? '過水中' : '', v.auto ? '託管中' : ''].filter(Boolean).join(' · '));
     bar.classList.toggle('turn', v.phase === 'act' && v.turn === v.mySeat);
     const b = $('#btnAuto'); b.setAttribute('aria-pressed', String(!!v.auto)); b.textContent = v.auto ? '取消託管' : '託管';
@@ -420,6 +434,7 @@
     const dice = pill.querySelector('.dice');
     const pts = v.dice || [];
     if (dice.dataset.v !== pts.join()) { dice.dataset.v = pts.join(); dice.replaceChildren(...pts.map(dieEl)); dice.setAttribute('aria-label', pts.length ? '骰子 ' + pts.join('、') : ''); }
+    setText(pill, '.luck', diceWords(pts, v.house).join(' '));
   }
   const PIP = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
   function dieEl(n) {
@@ -445,7 +460,7 @@
   // ============================================================
   //  演出:大字、泡泡、胡牌、震動
   // ============================================================
-  function toast(txt, ms) { const t = el('div', 'toast', txt); t.setAttribute('role', 'status'); ($('#app').classList.contains('on') ? $('#app') : document.body).appendChild(t); setTimeout(() => t.remove(), ms || 1500); }
+  function toast(txt, ms) { const t = el('div', 'toast', txt); t.setAttribute('role', 'status'); t.style.animationDuration = (ms || 1500) + 'ms'; ($('#app').classList.contains('on') ? $('#app') : document.body).appendChild(t); setTimeout(() => t.remove(), ms || 1500); }
   const FX = { pung: ['碰', '#e5402d'], kong: ['槓', '#8d4bd6'], chow: ['吃', '#1f8fd0'], ready: ['聽', '#d79a14'] };
   function shake() { if (calm.matches) return; const a = $('#app'); a.classList.remove('shake'); void a.offsetWidth; a.classList.add('shake'); setTimeout(() => a.classList.remove('shake'), 600); }
   function actionFX(kind, who) {
@@ -491,7 +506,9 @@
     if (r.type === 'draw') {
       main.append(el('h2', 'rs-title', '流局'), el('p', 'rs-line', '牌摸到只剩留底的張數,沒有人胡。莊家連莊。'));
     } else {
-      main.appendChild(el('h2', 'rs-title', r.winners.length > 1 ? '一炮多響' : r.selfDraw ? '自摸' : '胡牌'));
+      const title = el('h2', 'rs-title', r.winners.length > 1 ? '一炮多響' : r.selfDraw ? '自摸' : '胡牌');
+      if (r.times > 1) title.appendChild(el('span', 'rs-times', '豹子:輸贏 ×' + r.times));
+      main.appendChild(title);
       r.winners.forEach((w, wi) => {
         const row = el('div', 'rs-win'), head = el('p', 'rs-line'), n = el('b', 'rs-tai', animate ? '0' : String(w.tai));
         head.append(el('strong', '', v.players[w.player].name), document.createTextNode(r.selfDraw || r.loser == null ? '' : ' 胡 ' + v.players[r.loser].name + ' 的牌'), document.createTextNode(' · '), n, document.createTextNode(' 台'));
@@ -572,7 +589,7 @@
     const id = ++endId, r = v.result, show = () => { if (id === endId && cur) showResult(v, o.onAgain, !!o.onAgain, { noAnim: o.quiet }); };
     if (o.quiet) { show(); return; }
     if (r.type === 'draw') { toast('流局'); setTimeout(show, o.fast ? 300 : 1500); return; }
-    const who = r.winners.map((w) => v.players[w.player].name).join('、');
+    const who = r.winners.map((w) => v.players[w.player].name + (w.breakdown.some((b) => b.name === '哩咕哩咕') ? ' 哩咕哩咕' : '')).join('、');
     setTimeout(() => { if (id === endId && cur) playWinAnim(r.selfDraw ? 'tsumo' : 'hu', show, who); }, o.fast ? 200 : 700);    // 先看到攤開的牌
   }
 
@@ -631,7 +648,9 @@
       panel.appendChild(b);
     });
   }
-  function showHelp(tab) {                           // 台數表直接讀引擎的資料,不會跟算分對不上
+  // 台數表直接讀引擎的資料,不會跟算分對不上。在牌桌上只列這桌會算的;在大廳全部列出來
+  function showHelp(tab) {
+    const house = $('#app').classList.contains('on') && cur ? cur.house || {} : null;
     const ov = el('div', 'dialog help'), card = el('div', 'dialog-card help-card');
     const head = el('div', 'help-head'), body = el('div', 'help-body');
     const tabs = [['flow', '開局流程'], ['tai', '台數表'], ['rules', '這桌的規則']];
@@ -640,7 +659,11 @@
       body.replaceChildren(); body.scrollTop = 0;
       if (id === 'tai') {
         const list = el('dl', 'tai-list');
-        MJ.TAI_TABLE.forEach((t) => { const d = el('div'); d.append(el('dt', '', t.name), el('b', '', t.tai + ' 台'), el('dd', '', t.note)); list.appendChild(d); });
+        MJ.TAI_TABLE.forEach((t) => {
+          if (house && (t.house ? !house[t.house] : house.migi && /^[天地]聽$/.test(t.name))) return;
+          const d = el('div'), name = el('dt', '', t.name); if (t.house) name.appendChild(el('small', 'extra', '加玩'));
+          d.append(name, el('b', '', t.tai + ' 台'), el('dd', '', t.note)); list.appendChild(d);
+        });
         body.appendChild(list);
       } else {
         const items = id === 'flow' ? [
@@ -660,6 +683,8 @@
           ['明槓', '上家打的牌只能吃或碰,不能明槓。明槓補進來的那張不能自摸;加槓、暗槓、補花補進來的可以,還多算槓上開花 1 台。'],
           ['流局', '牌尾留 16 張不摸,每開一槓再多留一張。剩最後一張能摸的牌時不能開槓。'],
           ['一炮多響', '一張牌有兩家以上要胡,每一家都算,放槍的人都要付。'],
+          ['加玩的規則', house ? '開桌的人在大廳選的,這一場打完之前不會變。' : '大廳的「加玩」可以一條一條開關。連線的時候照房主選的。'],
+          ...MJ.HOUSE.map((x) => [x.name, (house ? (house[x.id] ? '【這桌有開】' : '【這桌沒開】') : '') + x.note]),
         ];
         const dl = el('dl', 'rule-list');
         items.forEach(([k, t]) => { const d = el('div'); d.append(el('dt', '', k), el('dd', '', t)); dl.appendChild(d); });
@@ -738,7 +763,7 @@
 
   window.MJView = {
     renderView, refresh, toast, playWinAnim, showResult, hideResult, clearSelection, showBubble, tileEl, dieEl, actionFX, shake, endHand, people: () => { if (cur) drawPlates(cur); },
-    enterTable, leaveTable, reset, layout, ask, showHelp, setSent, setDealtHand, slotRect, person, drawPlates, drawPill, drawBar, prefs, setPref, openingMode, calm, WIND,
+    enterTable, leaveTable, reset, layout, ask, showHelp, setSent, setDealtHand, slotRect, person, drawPlates, drawPill, drawBar, diceWords, prefs, setPref, openingMode, calm, WIND,
     get box() { return box; }, get view() { return cur; },
   };
 })();

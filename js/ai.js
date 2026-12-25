@@ -5,13 +5,14 @@
                           回傳 { type: 'ready' } 時,宣告完要再呼叫一次拿要打的牌;
                           opts.declare === false 就不會宣告聽牌(替真人代打時用)。
    claim(game, seat)      別人打牌時要不要胡/槓/碰/吃:一定合法,或 { type: 'pass' }
-   pickSwap(hand)         換三張要給出去的三張
-   steps(hand, melds)     離聽牌還差幾步(0 = 聽牌,-1 = 胡了);melds = 已經吃碰槓幾組
+   pickSwap(hand, house)  換三張要給出去的三張
+   steps(hand, melds, ligu)  離聽牌還差幾步(0 = 聽牌,-1 = 胡了);melds = 已經吃碰槓幾組,ligu = 有開哩咕哩咕
 
    難度
      easy   菜鳥  知道往聽牌走,但不算進張、常漏吃漏碰、偶爾打錯,不防守
      normal 老手  會算自己的進張,快聽牌才吃碰;有人聽牌而自己還早,就打安全牌
      hard   賭神  每一種打法都算「在別人胡之前先胡」的機會、大概幾台、放槍要賠多少
+   開了哩咕哩咕的桌:菜鳥和老手看哪一種胡法比較近;賭神兩種分開算,打比較划算的那一種。
 
    只用桌上看得到的資訊:自己的牌、四家的牌河、吃碰明槓和花。別人的暗槓當作不知道。
    ============================================================ */
@@ -108,15 +109,38 @@
     return v;
   }
 
+  // 哩咕哩咕(七個對子加一組刻子,不能吃碰):n[k] = 手上有幾種牌剛好 k 張。
+  // 讓張數 v 的那種當刻子,其他的湊對子,看 17 張裡最多已經有幾張
+  const PAIRS = 6;                                  // need 填這個 = 只算哩咕哩咕
+  let mix = -1;                                     // -1 = 不看;0 = 五組都還在手上時,兩種胡法取比較近的;1 = 同上,但哩咕哩咕不能吃碰,多算一步
+  const mixed = (s) => (s > 0 ? s + mix : s);
+  function pairSteps(n) {
+    const pairs = n[2] + n[3] + 2 * n[4], half = n[1] + n[3];
+    let have = 0;
+    for (let v = 1; v < 5; v++) {
+      if (!n[v]) continue;
+      const p = Math.min(7, pairs - (v >> 1));
+      have = Math.max(have, Math.min(v, 3) + 2 * p + Math.min(7 - p, half - (v & 1)));
+    }
+    return 16 - have;
+  }
+
   // 一手牌:load 之後,after(t, ±1) 很快就能回答「多一張 / 少一張 t 差幾步」
   class Shape {
     constructor() {
       this.suit = [null, null, null, null];
       this.rest = [0, 1, 2, 3].map(() => new Int8Array(12));   // 另外三種花色合起來
       this.a = new Int8Array(12); this.b = new Int8Array(12);
+      this.c = new Int8Array(34); this.n = new Int8Array(6);
     }
     load(c, need) {
       this.need = need;
+      this.pairs = need === PAIRS || (mix >= 0 && need === 5);
+      if (this.pairs) {
+        this.c.set(c); this.n.fill(0);
+        for (let t = 0; t < 34; t++) this.n[c[t]]++;
+        if (need === PAIRS) return this.steps = pairSteps(this.n);
+      }
       for (let g = 0; g < 4; g++) {
         let key = 0;
         for (let i = g < 3 ? 8 : 6; i >= 0; i--) key = key * 5 + c[FROM[g] + i];
@@ -126,11 +150,19 @@
       join(m, p, this.a); join(s, z, this.b);
       join(p, this.b, r[0]); join(m, this.b, r[1]); join(this.a, z, r[2]); join(this.a, s, r[3]);
       this.steps = 2 * need - top(m, r[0], need);
+      if (this.pairs) this.steps = Math.min(this.steps, mixed(pairSteps(this.n)));
       return this.steps;
     }
     after(t, n) {
+      let two = 99;
+      if (this.pairs) {
+        const k = this.n, v = this.c[t];
+        k[v]--; k[v + n]++; two = pairSteps(k); k[v + n]--; k[v]++;
+        if (this.need === PAIRS) return two;
+        two = mixed(two);
+      }
       const g = GROUP[t], i = t - FROM[g];
-      return 2 * this.need - top((n > 0 ? this.suit[g].more(i) : this.suit[g].less(i)).best, this.rest[g], this.need);
+      return Math.min(two, 2 * this.need - top((n > 0 ? this.suit[g].more(i) : this.suit[g].less(i)).best, this.rest[g], this.need));
     }
   }
   const hand0 = new Shape(), hand1 = new Shape(), hand2 = new Shape(), throws = new Shape();
@@ -140,7 +172,7 @@
     for (const t of tiles) if (!MJ.isFlower(t)) c[idx(t)]++;
     return c;
   }
-  function steps(hand, melds) { return hand0.load(counts(hand), 5 - melds); }
+  function steps(hand, melds, ligu) { mix = ligu ? 0 : -1; return hand0.load(counts(hand), 5 - melds); }
 
   // 旁邊兩張以內有牌,多這一張才可能有用
   function near(c, t) {
@@ -202,6 +234,7 @@
     for (let t = 0; t < 34; t++) { if (left[t] < 0) left[t] = 0; unseen += left[t]; }
     return {
       c, left, unseen, foes, me, need: 5 - me.melds.length, live: game.liveWallCount(),
+      ligu: !me.melds.length && !!(game.house && game.house.ligu),
       dealer: seat === game.dealerIndex ? 1 + 2 * (game.streak || 0) : 0,
     };
   }
@@ -212,6 +245,7 @@
   const thrown = (t) => (t >= 27 ? 1.8 : THROWN[t % 9]);
   // 差 0、1、2… 步時平均有多少進張(已經把吃碰胡算進去)
   const TYPICAL = [17.7, 27.8, 46, 66, 87, 108, 114, 118, 120];
+  const TYPICAL_PAIRS = [13.6, 9.6, 15.7, 21.9, 27.4, 32, 34.6, 36, 37];       // 哩咕哩咕:聽牌之前只能靠自己摸
 
   // 每一輪別人先胡的機會,牌山越短越高;有人宣告聽牌再加
   function race(v) {
@@ -221,9 +255,10 @@
       const h = 0.3 * (1 - (v.live - 4 * k - 5) / 42);
       end[k] = Math.min(0.6, Math.max(0.01, Math.min(0.3, h)) + 0.1 * ready);
     }
-    v.turns = turns; v.end = end; v.memo = new Map(); v.stages = [];
-    for (let s = 0; s < TYPICAL.length; s++) v.stages.push(stage(v, TYPICAL[s], s ? v.stages[s - 1] : null));
+    v.turns = turns; v.end = end; v.memo = new Map(); v.memoPairs = new Map();
+    v.stages = stages(v, TYPICAL); v.stagesPairs = v.ligu ? stages(v, TYPICAL_PAIRS) : null;
   }
+  const stages = (v, typical) => typical.reduce((all, w, s) => all.concat([stage(v, w, s ? all[s - 1] : null)]), []);
   // 從第 k 輪開始等「進張總共 w 張」的那一步,之後接 next(沒有 = 胡了),最後會胡的機會
   function stage(v, w, next) {
     const come = 1 - Math.exp(-w / v.unseen), out = new Float64Array(v.turns + 1);
@@ -232,21 +267,23 @@
     }
     return out;
   }
-  function stageOf(v, w, left) {                    // left = 這一步之後還差幾步
-    const key = Math.round(w * 2) * 10 + left;
-    let r = v.memo.get(key);
-    if (!r) v.memo.set(key, r = stage(v, Math.round(w * 2) / 2, left ? v.stages[left - 1] : null));
+  function stageOf(v, w, left, need) {              // left = 這一步之後還差幾步
+    const key = Math.round(w * 2) * 10 + left, two = need === PAIRS, memo = two ? v.memoPairs : v.memo;
+    let r = memo.get(key);
+    if (!r) memo.set(key, r = stage(v, Math.round(w * 2) / 2, left ? (two ? v.stagesPairs : v.stages)[left - 1] : null));
     return r;
   }
   // 這張牌除了自己摸,還可以靠別人打:胡和碰看三家,吃只看上家
-  function ways(c, t, now) {
-    if (now === 0 || c[t] >= 2) return 1 + 3 * thrown(t);
+  function ways(c, t, now, need) {
+    if (now === 0) return 1 + 3 * thrown(t);
+    if (need === PAIRS) return 1;                   // 哩咕哩咕不能吃碰
+    if (c[t] >= 2) return 1 + 3 * thrown(t);
     return canChow(c, t) ? 1 + thrown(t) : 1;
   }
   function weight(v, c, need) {
     const now = hand2.load(c, need);
     let w = 0;
-    for (let t = 0; t < 34; t++) if (v.left[t] > 0 && near(c, t) && hand2.after(t, 1) < now) w += v.left[t] * ways(c, t, now);
+    for (let t = 0; t < 34; t++) if (v.left[t] > 0 && near(c, t) && hand2.after(t, 1) < now) w += v.left[t] * ways(c, t, now, need);
     return w;
   }
 
@@ -260,7 +297,7 @@
       if (!v.left[t]) continue;
       const closer = near(c, t) && hand0.after(t, 1) < now;
       if (!closer && !(better && near(c, t))) continue;
-      const w = v.left[t] * (closer ? ways(c, t, now) : 1), goal = closer ? now - 1 : now;
+      const w = v.left[t] * (closer ? ways(c, t, now, need) : 1), goal = closer ? now - 1 : now;
       let next = 0;                                 // 進了這張之後,最好的打法還有多少進張
       if (goal >= 0) {
         c[t]++;
@@ -275,7 +312,7 @@
       }
       if (!closer && next <= base * 1.05) continue;   // 換了也沒比較好
       total += w; own += v.left[t];
-      come.push({ w, left: v.left[t], after: goal >= 0 ? stageOf(v, next, goal) : null });
+      come.push({ w, left: v.left[t], after: goal >= 0 ? stageOf(v, next, goal, need) : null });
     }
     if (!come.length) return 0;
     const hit = 1 - Math.exp(-total / v.unseen);
@@ -294,18 +331,19 @@
 
   // ---- 賭神:值多少、有多危險(單位都是「台」,底算 3 台)---------
   const BASE = 3;
-  function worth(v, c, melds) {
-    let tai = 1 + v.me.flowers.length + v.dealer, honors = false;
+  function worth(v, c, melds, need) {
+    const two = need === PAIRS;
+    let tai = 1 + v.me.flowers.length + v.dealer + (two ? 8 : 0), honors = false;
     for (let t = 27; t < 34; t++) {
       if (c[t] >= 3) tai += 1;
-      else if (c[t] === 2 && v.left[t] > 0) tai += 0.45;
+      else if (c[t] === 2 && v.left[t] > 0) tai += two ? 0.1 : 0.45;
       if (c[t] >= 2) honors = true;
     }
     for (const m of melds) {
       if (MJ.isHonor(m.tiles[0])) { tai += 1; honors = true; }
       if (m.type === 'kong') tai += m.concealed ? 2 : 1;
     }
-    if (melds.every((m) => m.concealed)) tai += 0.6;          // 還有機會門清
+    if (!two && melds.every((m) => m.concealed)) tai += 0.6;  // 還有機會門清(哩咕哩咕不另外算)
     if (!honors && !v.me.flowers.length) tai += 1;            // 無字無花、平胡
     return 1.5 * (BASE + tai);                                // 四分之一是自摸,三家付
   }
@@ -355,9 +393,9 @@
       let p = 0;
       c[o.t]--;
       if (o.steps === min) p = chance(v, c, need);
-      else if (o.w) p = stageOf(v, o.w, o.steps)[0];
+      else if (o.w) p = stageOf(v, o.w, o.steps, need)[0];
       const r = risk(v, o.t);
-      o.value = p * worth(v, c, melds) * (1 - r.deal) - LEVELS.hard.care * r.cost;
+      o.value = p * worth(v, c, melds, need) * (1 - r.deal) - LEVELS.hard.care * r.cost;
       c[o.t]++;
       if (!best || o.value > best.value + 1e-9 || (o.value > best.value - 1e-9 && thrown(o.t) > thrown(best.t))) best = o;
     }
@@ -370,7 +408,11 @@
     act(v, acts, legal, claimed) {
       const { c, need } = v, melds = v.me.melds;
       race(v);
-      const best = bestThrow(v, c, need, melds, legal, claimed);
+      let best = bestThrow(v, c, need, melds, legal, claimed);
+      if (v.ligu) {
+        const two = bestThrow(v, c, PAIRS, melds, legal, claimed);
+        if (two.value > best.value) best = two;
+      }
       for (const a of acts) {
         if (a.type !== 'ankong' && a.type !== 'addkong') continue;
         const t = idx(a.tile), four = a.type === 'ankong';
@@ -388,8 +430,11 @@
       const { c, need } = v, melds = v.me.melds, t = idx(tile);
       race(v);
       // 不吃碰的價值:離自己摸牌越近,越接近「馬上摸一張」
-      const w = worth(v, c, melds), wait = chance(v, c, need), draw = chance(v, c, need, true);
-      let value = w * (wait + (draw - wait) * (4 - ((seat - from) & 3)) / 3), best = null;
+      const stay = (way) => {
+        const wait = chance(v, c, way), draw = chance(v, c, way, true);
+        return worth(v, c, melds, way) * (wait + (draw - wait) * (4 - ((seat - from) & 3)) / 3);
+      };
+      let value = v.ligu ? Math.max(stay(need), stay(PAIRS)) : stay(need), best = null;
       for (const o of list) {
         let got;
         if (o.type === 'kong') {
@@ -532,10 +577,12 @@
   // ---- 對外 --------------------------------------------------
   const BRAIN = { easy, normal, hard };
   const brainOf = (game) => BRAIN[game._aiLevel] || normal;
+  const mixFor = (game) => (game.house && game.house.ligu && brainOf(game) !== hard ? 1 : -1);   // 賭神自己分開算
   function tidy() { if (known[1].size > 30000) forget(); }   // 牌型記太多就重來,省記憶體
 
   // 打出 t 之後聽的牌還剩幾張值不值得宣告:剩 1 張以上菜鳥就喊,其他人要 3 張;天聽、地聽台數高,一定喊
   function wantsReady(game, v, t) {
+    mix = v.ligu ? 0 : -1;
     v.c[t]--;
     const ready = hand0.load(v.c, v.need) === 0, n = ready ? useful(v.c, v.need, v.left) : 0;
     v.c[t]++;
@@ -548,6 +595,7 @@
     const win = acts.find((a) => a.type === 'tsumo');
     if (win || acts.length < 2) return win || acts[0] || null;
     tidy();
+    mix = mixFor(game);
     const v = look(game, seat);
     const legal = new Set(acts.filter((a) => a.type === 'discard').map((a) => idx(a.tile)));
     const choice = brainOf(game).act(v, acts, legal, !!game.mustDiscardAfterClaim);
@@ -562,12 +610,14 @@
     const win = list.find((o) => o.type === 'hu');
     if (win || !list.length) return win || { type: 'pass' };
     tidy();
+    mix = mixFor(game);
     const { tile, from } = game.pendingClaims;
     return brainOf(game).claim(look(game, seat), list, tile, from, seat) || { type: 'pass' };
   }
 
   // 換三張:給出去之後離聽牌最近、進張最多的那三張
-  function pickSwap(hand) {
+  function pickSwap(hand, house) {
+    mix = house && house.ligu ? 1 : -1;
     const c = counts(hand), left = new Int8Array(34);
     for (let t = 0; t < 34; t++) left[t] = 4 - c[t];
     let best = null, fewest = 99, most = -1;

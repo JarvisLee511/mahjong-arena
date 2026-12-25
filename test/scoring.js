@@ -232,6 +232,81 @@ test('payments: flower wins and draws', () => {
   assert.deepEqual(pay(null, 0), { delta: [0, 0, 0, 0], lines: [] });
 });
 
+// ---- 加玩的規則 ----------------------------------------------------
+const LIGU = { house: { ligu: true } };
+test('哩咕哩咕: the waits of three published examples, and nothing at all when the rule is off', () => {
+  const waits = (text, on) => MJ.winningTiles(T(text), [], on).sort().join(' ');
+  const one = 'p2 p2 p4 p4 p9 p9 s3 s3 s7 s7 s7 m1 z1 z1 z1 z1';        // 四張東當兩對:單釣 1萬
+  const two = 'p3 p3 p3 p7 p7 s1 s1 s6 s6 s7 s7 m5 m5 m5 z6 z6';        // 聽二洞:3筒、5萬
+  const all = 'p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 p9 p9 z2 z2 z5 z5';        // 聽八洞
+  assert.equal(waits(one, true), 'm1');
+  assert.equal(waits(two, true), 'm5 p3');
+  assert.equal(waits(all, true), 'p1 p3 p4 p6 p7 p9 z2 z5');
+  for (const hand of [one, two, all]) assert.equal(waits(hand), '', hand);
+  assert.equal(score(all + ' z5', 'z5'), null);
+  assert.equal(MJ.canWin(T(all + ' z5'), 0), false);
+});
+test('哩咕哩咕 8: no 門清 on top, but 獨聽, 自摸, the honor triplet and the colours count', () => {
+  expectTai(score('p2 p2 p4 p4 p9 p9 s3 s3 s7 s7 s7 m1 m1 z1 z1 z1 z1', 'm1', LIGU), { 哩咕哩咕: 8, 獨聽: 1 });
+  expectTai(score('p3 p3 p3 p3 p7 p7 s1 s1 s6 s6 s7 s7 m5 m5 m5 z6 z6', 'p3', LIGU), { 哩咕哩咕: 8 });
+  const mixed = 'p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 p9 p9 z2 z2 z5 z5 ';
+  expectTai(score(mixed + 'z5', 'z5', LIGU), { '三元牌(中)': 1, 混一色: 4, 哩咕哩咕: 8 });
+  expectTai(score(mixed + 'z2', 'z2', { ...LIGU, selfDraw: true }), { 混一色: 4, 哩咕哩咕: 8, 自摸: 1, '風牌(南)': 1 });
+  expectTai(score(mixed + 'p1', 'p1', { ...LIGU, flowers: T('f1 f6'), ready: 'ready' }), { 混一色: 4, 哩咕哩咕: 8, 花牌x2: 2, 聽牌: 1 });
+  expectTai(score('p1 p1 p3 p3 p4 p4 p5 p5 p6 p6 p7 p7 p8 p8 p8 p9 p9', 'p8', LIGU), { 清一色: 8, 哩咕哩咕: 8, 無字無花: 2 });
+  expectTai(score('z1 z1 z1 z1 z2 z2 z3 z3 z4 z4 z5 z5 z6 z6 z7 z7 z7', 'z7', LIGU), { '三元牌(白)': 1, 清一色: 8, 哩咕哩咕: 8 });
+});
+test('哩咕哩咕 needs the whole hand concealed, seven pairs and exactly one triplet', () => {
+  assert.equal(MJ.canWin(T('p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 p9 p9 z2 z2'), 1, true), false);            // 碰過或暗槓過
+  assert.equal(MJ.canWin(T('p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 p9 p9 z2 z2 z5 z5 z6'), 0, true), false);    // 八對加一張孤單的
+  assert.equal(MJ.canWin(T('p1 p1 p1 p4 p4 p4 p7 p7 p7 z2 z2 z5 z5 z6 z6 z7 z7'), 0, true), false);   // 三組刻子四個對子
+  assert.equal(MJ.canWin(T('p1 p1 p1 p1 p4 p4 p4 p4 p7 p7 p7 p7 z2 z2 z5 z5 z5'), 0, true), true);
+});
+test('a hand that can be read both ways takes the better one', () => {
+  const hand = 'm1 m1 m2 m2 m3 m3 p4 p4 p5 p5 p6 p6 s7 s7 s7 z1 z1';
+  expectTai(score(hand, 'z1'), { 獨聽: 1, 門清: 1 });
+  expectTai(score(hand, 'z1', LIGU), { 哩咕哩咕: 8, 獨聽: 1 });
+  expectTai(score(PLAIN, 'z1', LIGU), { 獨聽: 1, 門清: 1 });           // 一般的胡法照舊
+});
+test('咪幾: 天聽 and 地聽 are one thing worth 8; a plain 聽 stays 1', () => {
+  const migi = { house: { migi: true } };
+  expectTai(score(PLAIN, 'z1', { ...migi, ready: 'di' }), { 獨聽: 1, 咪幾: 8, 門清: 1 });
+  expectTai(score(PLAIN, 'z1', { ...migi, seatIndex: 0, ready: 'tian' }), { 莊家: 1, 獨聽: 1, 咪幾: 8, 門清: 1 });
+  expectTai(score(PLAIN, 'z1', { ...migi, ready: 'ready' }), { 獨聽: 1, 門清: 1, 聽牌: 1 });
+});
+test('the opening dice: 豹子 x3, all red +1, a run +2, each only with its own switch', () => {
+  const rule = (dice, ...on) => { const r = MJ.diceRule(dice, Object.fromEntries(on.map((k) => [k, true]))); return [r.times, ...r.items.map((x) => x.name + x.tai)].join(' '); };
+  assert.equal(rule([5, 5, 5], 'leopard'), '3');
+  assert.equal(rule([5, 5, 5], 'dice'), '1');
+  assert.equal(rule([1, 1, 1], 'leopard', 'dice'), '3 骰子全紅1');
+  assert.equal(rule([4, 4, 4], 'leopard'), '3');
+  assert.equal(rule([4, 1, 4], 'dice'), '1 骰子全紅1');
+  assert.equal(rule([4, 1, 4], 'leopard'), '1');
+  assert.equal(rule([4, 2, 3], 'dice'), '1 骰子順子2');
+  assert.equal(rule([6, 4, 5], 'leopard', 'dice'), '1 骰子順子2');
+  for (const dice of [[1, 2, 4], [6, 1, 2], [2, 2, 3], [], null, undefined, 'x']) assert.equal(rule(dice, 'leopard', 'dice'), '1', String(dice));
+  assert.deepEqual(MJ.diceRule([1, 1, 1], undefined), { times: 1, items: [] });
+  let leopard = 0, red = 0, run = 0;                                  // 216 種:6 個豹子、8 個全紅、24 個順子
+  for (let n = 0; n < 216; n++) { const r = MJ.diceRule([1 + n % 6, 1 + Math.floor(n / 6) % 6, 1 + Math.floor(n / 36)], { leopard: true, dice: true }); leopard += r.times === 3; red += r.items.some((x) => x.tai === 1); run += r.items.some((x) => x.tai === 2); }
+  assert.deepEqual([leopard, red, run], [6, 8, 24]);
+});
+test('dice tai go to every winner; 豹子 multiplies base and tai together', () => {
+  const house = { leopard: true, dice: true };
+  const s = score(PLAIN, 'z1', { house, dice: [1, 1, 1] });
+  expectTai(s, { 獨聽: 1, 門清: 1, 骰子全紅: 1 });
+  expectTai(score(PLAIN, 'z1', { house, dice: [3, 4, 2] }), { 獨聽: 1, 門清: 1, 骰子順子: 2 });
+  assert.deepEqual(pay({ type: 'win', winners: [{ player: 1, ...s }], loser: 2, times: 3 }, 0).delta, [0, 180, -180, 0]);       // (30 + 3 × 10) × 3
+  const self = { player: 1, ...score(PLAIN, 'z1', { selfDraw: true, streak: 2 }) };                                          // 4 台,莊家多 5 台
+  assert.deepEqual(pay({ type: 'win', selfDraw: true, winners: [self], loser: null, times: 3 }, 0).delta, [-360, 780, -210, -210]);
+  assert.deepEqual(pay({ type: 'draw', times: 3 }, 0).delta, [0, 0, 0, 0]);
+});
+test('houseOf keeps only the four switches, and only a real true', () => {
+  assert.deepEqual(MJ.houseOf(null), { leopard: false, dice: false, ligu: false, migi: false });
+  assert.deepEqual(MJ.houseOf({ leopard: true, dice: 1, ligu: 'yes', other: true, migi: true }), { leopard: true, dice: false, ligu: false, migi: true });
+  assert.deepEqual(MJ.HOUSE.map((x) => x.id), Object.keys(MJ.houseOf()));
+  for (const x of MJ.HOUSE) assert.ok(x.name && x.note);
+});
+
 // ---- 說明表 --------------------------------------------------------
 test('TAI_TABLE: every line has a name, a number and a note; every scored name is in it', () => {
   const table = new Map(MJ.TAI_TABLE.map((x) => [x.name, x.tai]));
@@ -265,6 +340,7 @@ test('TAI_TABLE: every line has a name, a number and a note; every scored name i
     const s = MJ.scoreWin(hand, {
       seatIndex, dealerIndex, streak, loserIndex, selfDraw, winTile: hand[pick(hand.length)], exposedMelds: exposed,
       flowers: MJ.FLOWERS.filter(() => rng() < 0.3), ready: [null, null, 'ready', 'di'][pick(4)],
+      house: { dice: hands % 2 === 0, migi: hands % 3 === 0, ligu: hands % 5 === 0 }, dice: [1 + pick(6), 1 + pick(6), 1 + pick(6)],
     });
     hands++;
     for (const b of s.breakdown) {

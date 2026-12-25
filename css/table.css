@@ -145,6 +145,8 @@
 .wait-note { display: grid; font-size: calc(12px * var(--u)); font-weight: 700; line-height: 1.25; white-space: nowrap; }
 .wait-note b { color: #ffd873; }
 .wait.none { opacity: .55; }
+.wait .tile + .tile { margin-left: -2px; }                                    /* 合成一格的時候,牌排緊一點 */
+.wait .tile.gone { opacity: .45; }                                        /* 這種已經沒有了 */
 .clock {
   flex: none; display: grid; place-items: center; width: calc(34px * var(--u)); height: calc(34px * var(--u)); border-radius: 50%;
   border: 2px solid var(--brass); background: rgba(20, 6, 4, .8); font-weight: 900; font-size: calc(15px * var(--u)); font-variant-numeric: tabular-nums;
@@ -206,7 +208,8 @@
 .pill .left { font-weight: 800; }
 .pill.low .left { color: #ff9c86; }
 .pill .dice { display: flex; gap: 3px; }
-.pill .room:empty { display: none; }
+.pill .room:empty, .pill .luck:empty { display: none; }
+.pill .luck { color: #ffe9b4; font-weight: 800; }
 .pill .room { font-weight: 600; color: #e6d3b2; }
 .die { display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); width: calc(15px * var(--u)); height: calc(15px * var(--u)); padding: 1.5px; border-radius: 3px; background: #fffdf4; }
 .die b { width: 72%; aspect-ratio: 1; margin: auto; border-radius: 50%; background: #1b2a55; }
@@ -294,6 +297,7 @@
 .rs-main, .rs-side { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .rs-side { border-left: 1px solid rgba(232, 194, 90, .3); padding-left: 14px; }
 .rs-title { font: 700 clamp(26px, 8.4vmin, 60px) / 1.1 var(--brush); color: #ffd873; }
+.rs-times { display: inline-block; margin-left: .7em; padding: .15em .7em; border-radius: 6px; background: #b3211a; color: #fff4d8; font: 800 max(15px, .36em) / 1.4 var(--font); vertical-align: .35em; white-space: nowrap; }
 .rs-line { margin: 2px 0 6px; font-size: 1.07em; }
 .rs-line strong { font-size: 1.13em; }
 .rs-line small { margin-left: 4px; color: #e6d3b2; }
@@ -346,6 +350,7 @@
 .tai-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px * var(--big), 100%), 1fr)); gap: 0 calc(20px * var(--big)); }
 .tai-list > div { display: grid; grid-template-columns: 6em 3.4em minmax(0, 1fr); gap: calc(8px * var(--big)); padding: calc(6px * var(--big)) 0; border-bottom: 1px solid rgba(232, 194, 90, .22); }
 .tai-list dt, .rule-list dt { font-weight: 800; } .tai-list b { color: #ffd873; } .tai-list dd { color: #ead9bb; font-size: calc(13px * var(--big)); line-height: 1.5; }
+.tai-list .extra { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 4px; background: rgba(232, 194, 90, .22); color: #ffe9b4; font-size: .8em; font-weight: 700; }
 .rule-list > div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: calc(10px * var(--big)); padding: calc(8px * var(--big)) 0; border-bottom: 1px solid rgba(232, 194, 90, .22); }
 .rule-list dt { color: #ffd873; }
 #linkNote { position: absolute; z-index: 41; left: 50%; top: calc(46px * var(--big)); transform: translateX(-50%); padding: 6px 16px; border-radius: 8px; background: #8a1d14; color: #fff3d6; font-weight: 700; white-space: nowrap; }

@@ -72,7 +72,7 @@
     const winner = isOver && r.type === 'win' && r.selfDraw && !r.flowerWin ? G.players[r.winners[0].player] : null;
     return {
       mySeat: seat, phase: G.phase, turn: G.turn, dealerIndex: G.dealerIndex, east: M.east, roundWind: G.roundWind, streak: G.streak,
-      wall: s.wall, wallLive: s.wallLive, wallOpen: s.wallOpen, wallFront: s.wallFront, wallBack: s.wallBack, dice: s.dice, lastDiscard: s.lastDiscard,
+      wall: s.wall, wallLive: s.wallLive, wallOpen: s.wallOpen, wallFront: s.wallFront, wallBack: s.wallBack, dice: s.dice, house: G.house, lastDiscard: s.lastDiscard,
       players: G.players.map((p, i) => ({
         name: names[i], bust: people[i].bust, away: !!people[i].away, score: M.scores[i], handCount: p.hand.length,
         melds: maskMelds(p.melds, i !== seat && !isOver), flowers: p.flowers.slice(), discards: p.discards.slice(), declared: !!G.ready[i],
@@ -82,9 +82,9 @@
       myClaims: asked && !pc.declared[seat] ? pc.options[seat] : null, claimSubmitted: !!(asked && pc.declared[seat]),
       claimTile: G.phase === 'claim' && pc ? pc.tile : null,
       readyPending: !!G.readyPending[seat], locked: G.ready[seat], furiten: G.furiten[seat],
-      readyTiles: mine && !G.ready[seat] ? G.tenpaiKeepingDiscards(seat) : [],
+      readyTiles: mine && !G.ready[seat] ? G.tenpaiKeepingDiscards(seat) : [], readyAs: mine && !G.ready[seat] ? G.readyTier(seat, 1) : null,
       waitsNow: isOver || G.phase === 'swap' ? [] : G.waitsOf(seat),
-      noSelfWin: mine && G.noSelfWin && MJ.canWin(me.hand, me.melds.length),      // 湊成了,但是明槓補進來的牌不能自摸
+      noSelfWin: mine && G.noSelfWin && MJ.canWin(me.hand, me.melds.length, G.house.ligu),      // 湊成了,但是明槓補進來的牌不能自摸
       swap: G.phase === 'swap' ? { round: G.swapRound, done: G.swapReady(seat) } : null,
       result: isOver ? r : null, winDrawn: winner ? winner._drawn : null,
       review: isOver ? G.players.map((p, i) => ({ name: names[i], hand: p.hand.slice(), melds: p.melds, flowers: p.flowers })) : null,
@@ -124,7 +124,7 @@
   function botSwap(G, seat) {                                     // 挑三張最沒用的傳出去
     if (G.phase !== 'swap' || G.swapReady(seat)) return;
     const hand = G.players[seat].hand;
-    let pick; try { pick = ai().pickSwap(hand); } catch (e) { pick = hand.slice(0, 3); }
+    let pick; try { pick = ai().pickSwap(hand, G.house); } catch (e) { pick = hand.slice(0, 3); }
     G.selectSwap(seat, pick);
   }
 

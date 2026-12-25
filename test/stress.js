@@ -3,6 +3,7 @@
      [1] recognising a win
      [2] a player who claims and kongs at random (reaches every corner)
      [3] the real computer players of all three levels
+     [4] the same with 豹子, 骰規, 哩咕哩咕 and 咪幾 switched on
    Run:  node test/stress.js [hands] [seed]      (default 2000, 12345)
    ============================================================ */
 const MJ = require('../js/engine.js');
@@ -63,7 +64,7 @@ function checkEnd(g, tally) {
   for (const w of r.winners) {
     if (!r.flowerWin) {                                         // 八仙過海、七搶一靠花牌胡,不看手牌
       const pl = g.players[w.player];
-      assert(MJ.canWin(r.selfDraw ? pl.hand : pl.hand.concat([r.winTile]), pl.melds.length), `seat ${w.player} 胡牌但牌型不成立`);
+      assert(MJ.canWin(r.selfDraw ? pl.hand : pl.hand.concat([r.winTile]), pl.melds.length, g.house.ligu), `seat ${w.player} 胡牌但牌型不成立`);
     }
     assert(w.tai === w.breakdown.reduce((a, b) => a + b.tai, 0), '台數和明細對不起來');
     tally.tai += w.tai; tally.hands++; tally.most = Math.max(tally.most, w.tai);
@@ -73,10 +74,13 @@ function checkEnd(g, tally) {
   assert(pay.delta.reduce((a, n) => a + n, 0) === 0, '輸贏加起來不是 0');
   assert(r.winners.every((w) => pay.delta[w.player] > 0), '胡的人沒有贏錢');
   assert(pay.lines.length === r.winners.length * (r.selfDraw ? 3 : 1), '付錢的人數不對');
+  const same = g.dice[0] === g.dice[1] && g.dice[1] === g.dice[2], once = MJ.payments({ ...r, times: 1 }, { dealerIndex: g.dealerIndex, base: 30, per: 10 });
+  assert(pay.delta.every((n, p) => n === once.delta[p] * (same && g.house.leopard ? 3 : 1)), '豹子的倍數不對');
+  if (r.times > 1) tally.leopard++;
 }
 
 function play(label, hands, make, move) {
-  const tally = { wins: 0, draws: 0, multi: 0, tai: 0, hands: 0, most: 0, names: {} };
+  const tally = { wins: 0, draws: 0, multi: 0, tai: 0, hands: 0, most: 0, leopard: 0, names: {} };
   let moves = 0;
   for (let i = 0; i < hands; i++) {
     try {
@@ -137,7 +141,7 @@ console.log('  台型:', Object.entries(names).sort((a, b) => b[1] - a[1]).slice
 // ---------------------------------------------------------------
 console.log('\n[3] 電腦對打');
 function computer(g) {
-  if (g.phase === 'swap') { [0, 1, 2, 3].forEach((p) => { if (!g.swapReady(p)) g.selectSwap(p, AI.pickSwap(g.players[p].hand)); }); return; }
+  if (g.phase === 'swap') { [0, 1, 2, 3].forEach((p) => { if (!g.swapReady(p)) g.selectSwap(p, AI.pickSwap(g.players[p].hand, g.house)); }); return; }
   if (g.phase === 'act') { g.applyAct(g.turn, AI.act(g, g.turn)); return; }
   Object.keys(g.pendingClaims.options).map(Number).forEach((p) => { if (g.phase === 'claim') g.declareClaim(p, AI.claim(g, p)); });
 }
@@ -145,6 +149,32 @@ for (const [level, name, share] of [['easy', '菜鳥', 0.2], ['normal', '老手'
   play(name, Math.max(3, Math.round(N * share)),
     (i) => new Game({ rng, dealerIndex: i & 3, roundWind: 'z1', streak: i % 3, aiLevel: level, swapMode: i % 4 === 0 }), computer);
 }
+
+// ---------------------------------------------------------------
+// 4. The house rules
+// ---------------------------------------------------------------
+console.log('\n[4] 豹子、骰規、哩咕哩咕、咪幾都打開');
+const house = { leopard: true, dice: true, ligu: true, migi: true };
+function pairs(g) {                                              // 只留對子、不吃碰:常常做成哩咕哩咕
+  if (g.phase !== 'act') { if (g.phase === 'claim') collect(g); else wild(g); return; }
+  const acts = g.actActions(g.turn), special = acts.find((a) => a.type === 'tsumo') || acts.find((a) => a.type === 'ready');
+  if (special) { g.applyAct(g.turn, special); return; }
+  const hand = g.players[g.turn].hand, count = (t) => hand.filter((x) => x === t).length, list = acts.filter((a) => a.type === 'discard');
+  g.applyAct(g.turn, list.sort((a, b) => count(a.tile) % 2 === count(b.tile) % 2 ? count(a.tile) - count(b.tile) : count(b.tile) % 2 - count(a.tile) % 2)[0]);
+}
+function collect(g) {
+  const { options } = g.pendingClaims;
+  for (const p of Object.keys(options).map(Number)) if (g.phase === 'claim') g.declareClaim(p, options[p].find((o) => o.type === 'hu') || { type: 'pass' });
+}
+const make = (level) => (i) => new Game({ rng, dealerIndex: i & 3, roundWind: 'z1', streak: i % 3, aiLevel: level, swapMode: i % 4 === 0, house });
+const all = {};
+const add = (t) => { Object.entries(t.names).forEach(([k, n]) => { all[k] = (all[k] || 0) + n; }); all.豹子 = (all.豹子 || 0) + t.leopard; };
+add(play('亂打', Math.round(N / 2), make('normal'), wild));
+add(play('只湊對子', Math.round(N / 2), make('normal'), pairs));
+for (const [level, name, share] of [['easy', '菜鳥', 0.2], ['normal', '老手', 0.2], ['hard', '賭神', 0.05]]) add(play(name, Math.max(3, Math.round(N * share)), make(level), computer));
+console.log('  出現次數:', ['哩咕哩咕', '咪幾', '骰子全紅', '骰子順子', '豹子'].map((k) => k + ' ' + (all[k] || 0)).join('  '));
+if (N >= 1000) for (const k of ['哩咕哩咕', '咪幾', '骰子全紅', '骰子順子', '豹子']) assert(all[k] > 0, k + ' 一次都沒出現');
+assert(!all.天聽 && !all.地聽, '開了咪幾,就不會再有天聽、地聽');
 
 console.log(failures ? `\n❌ 有 ${failures} 項失敗` : '\n✅ 全部通過');
 process.exit(failures ? 1 : 0);

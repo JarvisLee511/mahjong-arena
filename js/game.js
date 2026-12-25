@@ -91,6 +91,7 @@
       this.streak = opts.streak || 0;        // 連莊數
       this.allowMultiHu = opts.allowMultiHu ?? true; // 一炮多響
       this.swapMode = opts.swapMode || false;        // 換三張(美麻)
+      this.house = MJ.houseOf(opts.house);           // 加玩的規則:豹子、骰規、哩咕哩咕、咪幾
       this.deadWall = opts.deadWall ?? 16;           // 牌尾留 16 張不摸;每開一槓再多留一張
       this.dice = Array.isArray(opts.dice) && opts.dice.length === 3 ? opts.dice.slice() : rollDice(this.rng);
       this.firstHand = !!opts.firstHand;             // 起莊那一把(開莊家自己面前的牌)
@@ -264,6 +265,8 @@
     // ---- concealed-part helpers for a player -----------------
     _concealed(p) { return this.players[p].hand; }
     _exposedCount(p) { return this.players[p].melds.length; }
+    _wins(pl, tile) { return MJ.canWin(tile ? pl.hand.concat([tile]) : pl.hand, pl.melds.length, this.house.ligu); }
+    _waits(hand, pl) { return MJ.winningTiles(hand, pl.melds, this.house.ligu); }
 
     // 打掉哪些手牌之後「仍然聽牌」— 供「聽」宣告與聽牌提示使用
     tenpaiKeepingDiscards(p) {
@@ -271,16 +274,16 @@
       const out = [];
       for (const t of new Set(pl.hand)) {
         const rest = pl.hand.slice(); rest.splice(rest.indexOf(t), 1);
-        if (MJ.winningTiles(rest, pl.melds).length) out.push(t);
+        if (this._waits(rest, pl).length) out.push(t);
       }
       return out;
     }
-    // 宣告牌剛打出(已 push 進 discards)時判定聽牌台種
+    // 聽牌台種。more = 宣告牌還沒打出去就先問(1),已經在牌河裡(0)
     // 官方:天聽=莊家打出第一張就聽;地聽=海底打進八張以內、四家都沒吃碰時聽
-    _readyTier(p) {
+    readyTier(p, more = 0) {
       if (this.claimed) return 'ready';
-      if (p === this.dealerIndex && this.players[p].discards.length === 1) return 'tian';
-      const thrown = this.players.reduce((n, pl) => n + pl.discards.length, 0);
+      if (p === this.dealerIndex && this.players[p].discards.length + more === 1) return 'tian';
+      const thrown = this.players.reduce((n, pl) => n + pl.discards.length, more);
       return thrown <= 8 ? 'di' : 'ready';
     }
 
@@ -290,7 +293,7 @@
       const need = 16 - pl.melds.length * 3;
       const hand = pl.hand.slice();
       if (hand.length === need + 1 && pl._drawn != null) hand.splice(hand.lastIndexOf(pl._drawn), 1);
-      return hand.length === need ? MJ.winningTiles(hand, pl.melds) : [];
+      return hand.length === need ? this._waits(hand, pl) : [];
     }
 
     // ---------- actions available in phase 'act' --------------
@@ -298,7 +301,7 @@
       if (this.phase !== 'act' || p !== this.turn) return [];
       const pl = this.players[p];
       const acts = [];
-      const canWin = !this.noSelfWin && MJ.canWin(pl.hand, pl.melds.length);
+      const canWin = !this.noSelfWin && this._wins(pl);
       // 已宣告聽牌 → 鎖手:只能自摸或打出「摸到的那張」,不能換牌
       if (this.ready[p]) {
         if (canWin) acts.push({ type: 'tsumo' });
@@ -346,12 +349,12 @@
       if (action.type === 'discard') {
         const idx = pl.hand.indexOf(action.tile);
         if (idx < 0) throw new Error('no such tile');
-        const passedTsumo = !this.mustDiscardAfterClaim && !this.noSelfWin && MJ.canWin(pl.hand, pl.melds.length);
+        const passedTsumo = !this.mustDiscardAfterClaim && !this.noSelfWin && this._wins(pl);
         pl.hand.splice(idx, 1);
         pl._drawn = null;
         // 過水(官方):放棄可以胡的機會後不能胡別人打的牌,直到打出一張「不是自己在聽的牌」
         if (passedTsumo) this._passWin(p);
-        if (this.furiten[p] && !MJ.winningTiles(pl.hand, pl.melds).includes(action.tile)) this.furiten[p] = false;
+        if (this.furiten[p] && !this._waits(pl.hand, pl).includes(action.tile)) this.furiten[p] = false;
         this.mustDiscardAfterClaim = false;
         this.lastDiscard = { tile: action.tile, from: p };
         pl.discards.push(action.tile);
@@ -359,7 +362,7 @@
         // 剛按「聽」→ 這張是宣告牌,鎖定聽牌台種(天聽/地聽/一般聽牌)
         if (this.readyPending[p]) {
           this.readyPending[p] = false;
-          this.ready[p] = this._readyTier(p);
+          this.ready[p] = this.readyTier(p);
           this._emit('ready', { player: p, kind: this.ready[p] });
         }
         this._emit('discard', { player: p, tile: action.tile });
@@ -404,7 +407,7 @@
         const pl = this.players[p];
         const list = [];
         // 胡 (ron) — 搶槓 only allows hu;過水中不能放槍胡
-        if (!this.furiten[p] && MJ.canWin(pl.hand.concat([tile]), pl.melds.length)) list.push({ type: 'hu' });
+        if (!this.furiten[p] && this._wins(pl, tile)) list.push({ type: 'hu' });
         // 已宣告聽牌者鎖手,只能胡,不能吃碰槓
         if (!robKong && !this.ready[p]) {
           const same = pl.hand.filter((t) => t === tile).length;
@@ -589,11 +592,13 @@
         const extra = dealerItems(this.dealerIndex);
         dealerExtra = { tai: total(extra), breakdown: extra };
       } else breakdown.push(...dealerItems(self ? NEXT(p) : from));
+      const rule = MJ.diceRule(this.dice, this.house);
+      breakdown.push(...rule.items);
       this.phase = 'over';
       this.result = {
         type: 'win', selfDraw: self,
         winners: [{ player: p, tai: total(breakdown), breakdown, dealerExtra }],
-        loser, winTile: null, flowerWin: kind,
+        loser, winTile: null, flowerWin: kind, times: rule.times,
       };
       this._emit('win', this.result);
     }
@@ -612,6 +617,7 @@
           winTile: selfDraw ? pl._drawn : winTile,
           isFirstDraw: this.firstGoAround, streak: this.streak,
           ready: this.ready[p],   // 天聽/地聽
+          house: this.house, dice: this.dice,
         };
         const s = MJ.scoreWin(concealed, ctx) || { tai: 0, breakdown: [], dealerExtra: null };
         return { player: p, ...s };
@@ -619,6 +625,7 @@
       this.phase = 'over';
       this.result = {
         type: 'win', selfDraw, winners: scores, loser: selfDraw ? null : from, winTile,
+        times: MJ.diceRule(this.dice, this.house).times,      // 豹子:這一局輸贏乘 3
       };
       this._emit('win', this.result);
     }
@@ -640,6 +647,7 @@
         streak: this.streak,
         allowMultiHu: this.allowMultiHu,
         swapMode: this.swapMode,
+        house: this.house,
         deadWall: this.deadWall,
         kongCount: this.kongCount,
         claimed: this.claimed,
@@ -687,6 +695,7 @@
       game.streak = state.streak;
       game.allowMultiHu = state.allowMultiHu !== false;
       game.swapMode = !!state.swapMode;
+      game.house = MJ.houseOf(state.house);          // 以前的存檔沒有這一欄:照原本的規則打完
       game.deadWall = Number.isFinite(state.deadWall) ? state.deadWall : 16;
       // version 1(舊存檔)沒有骰子與開門位置:補上預設值,牌局照樣接得回來
       game.kongCount = Number.isFinite(state.kongCount) ? state.kongCount

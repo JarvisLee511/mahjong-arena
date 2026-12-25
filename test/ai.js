@@ -138,14 +138,64 @@ test('換三張: three tiles of the hand, and not the good ones', () => {
   assert.deepEqual(rest.slice(0, 9), hand.slice(0, 9), 'the three finished runs stay');
 });
 
+// ---- 哩咕哩咕 -------------------------------------------------------
+const LIGU = { leopard: false, dice: false, ligu: true, migi: false };
+const withLigu = (o) => { const g = rig(o); g.house = LIGU; return g; };
+test('steps: 哩咕哩咕 counts only when asked, and one exchange lowers it by exactly one', () => {
+  const eight = T('p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 s9 s9 z2 z2 z5 z5');
+  assert.equal(AI.steps(eight, 0, true), 0); assert.ok(AI.steps(eight, 0) > 0);
+  assert.equal(AI.steps(eight.concat(['z5']), 0, true), -1);
+  assert.equal(AI.steps(T('p1 p1 p1 p1 p4 p4 p6 p6 p7 p7 s9 s9 z2 z2 z5 z6'), 0, true), 1);      // 四張一樣的當兩對
+  assert.equal(AI.steps(T('p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 s9 z2 z5'), 1, true), AI.steps(T('p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 s9 z2 z5'), 1));      // 吃碰過就沒有了
+  const rng = MJ.makeRng(5), tiles = MJ.buildWall().filter((t) => !MJ.isFlower(t));
+  for (let n = 0; n < 120; n++) {
+    const few = MJ.shuffle([...Array(34).keys()], rng).slice(0, 9 + n % 6).map(MJ.indexToTile);
+    const hand = MJ.shuffle(tiles.filter((t) => few.includes(t)), rng).slice(0, 16), now = AI.steps(hand, 0, true);
+    if (now === 0) continue;
+    let best = 99;
+    for (let i = 0; i < 34; i++) {
+      const t = MJ.indexToTile(i);
+      if (hand.filter((x) => x === t).length === 4) continue;
+      for (const d of new Set(hand)) if (d !== t) best = Math.min(best, AI.steps(without(hand.concat([t]), d), 0, true));
+    }
+    assert.equal(best, now - 1, hand.join(' '));
+  }
+});
+test('seven pairs: every level throws a lonely tile, lets the 碰 go, declares and wins', () => {
+  const seven = 'p1 p1 p3 p3 p4 p4 p6 p6 s7 s7 s9 s9 z2 z2 ';
+  for (const level of LEVELS) for (let k = 0; k < 12; k++) {
+    let g = withLigu({ hands: { 0: T(seven + 'm2 z6 m9') }, level });
+    assert.ok(['m2', 'z6', 'm9'].includes(AI.act(g, 0).tile), level + ' breaks a pair');
+    g = withLigu({ hands: { 0: T(seven + 'm2 z6') }, level, turn: 2 });
+    g.players[2].hand[0] = 'p3'; g.phase = 'claim'; g.pendingClaims = { from: 2, tile: 'p3', options: { 0: [{ type: 'pung' }] }, declared: {} };
+    assert.deepEqual(AI.claim(g, 0), { type: 'pass' }, level + ' gives the closed hand away');
+    g = withLigu({ hands: { 0: T(seven + 'm2 m2 z6') }, level });
+    assert.deepEqual(AI.act(g, 0), { type: 'ready' }, level);
+    g.applyAct(0, { type: 'ready' }); assert.deepEqual(AI.act(g, 0), { type: 'discard', tile: 'z6' }, level);
+    g = withLigu({ hands: { 0: T(seven + 'm2 m2 m2') }, level });
+    assert.equal(AI.act(g, 0).type, 'tsumo', level);
+  }
+});
+test('the same hands on a table without the rule: nobody waits for 哩咕哩咕', () => {
+  for (const level of LEVELS) {
+    const g = rig({ hands: { 0: T('p1 p1 p3 p3 p4 p4 p6 p6 s7 s7 s9 s9 z2 z2 m2 m2 m2') }, level });
+    assert.equal(AI.act(g, 0).type, 'discard', level);
+  }
+});
+test('換三張 with 哩咕哩咕: six of the seven pairs stay', () => {
+  let rest = T('p1 p1 p3 p3 p4 p4 p6 p6 s7 s7 s9 s9 z2 z2 m2 z6');
+  AI.pickSwap(rest, LIGU).forEach((t) => { rest = without(rest, t); });
+  assert.equal([...new Set(rest)].filter((t) => rest.filter((x) => x === t).length === 2).length, 6, rest.join(' '));
+});
+
 // ---- whole games ---------------------------------------------------
 // One seat of level a against three of level b. The same wall is played four times.
-function match(a, b, walls, seed) {
-  const s = { hands: 0, wins: 0, mine: 0, draws: 0, points: 0, ms: [], broke: 0, back: 0 };
+function match(a, b, walls, seed, house) {
+  const s = { hands: 0, wins: 0, mine: 0, draws: 0, points: 0, ms: [], broke: 0, back: 0, ligu: 0 };
   Math.random = MJ.makeRng(seed);
   for (let i = 0; i < walls * 4; i++) {
     const me = i & 3, wall = i >> 2;
-    const g = new Game({ rng: MJ.makeRng(seed * 100003 + wall), dealerIndex: wall & 3, swapMode: wall % 8 === 7 });
+    const g = new Game({ rng: MJ.makeRng(seed * 100003 + wall), dealerIndex: wall & 3, swapMode: wall % 8 === 7, house });
     const levelOf = (seat) => { g._aiLevel = seat === me ? a : b; };
     const clock = (seat, fn) => {
       const t0 = process.hrtime.bigint(), r = fn();
@@ -156,7 +206,7 @@ function match(a, b, walls, seed) {
     for (let guard = 0; g.phase !== 'over'; guard++) {
       assert.ok(guard < 2000, 'the hand does not end');
       if (g.phase === 'swap') {
-        for (let seat = 0; seat < 4; seat++) if (!g.swapReady(seat)) g.selectSwap(seat, AI.pickSwap(g.players[seat].hand));
+        for (let seat = 0; seat < 4; seat++) if (!g.swapReady(seat)) g.selectSwap(seat, AI.pickSwap(g.players[seat].hand, g.house));
         continue;
       }
       if (g.phase === 'act') {
@@ -167,7 +217,7 @@ function match(a, b, walls, seed) {
         if (x.type === 'discard') {
           const { hand, melds } = g.players[seat];
           if (g._aiLevel !== 'hard' && !g.ready[seat] && acts.some((y) => y.type === 'ready') &&
-            !MJ.winningTiles(without(hand, x.tile), melds).length) s.broke++;
+            !MJ.winningTiles(without(hand, x.tile), melds, g.house.ligu).length) s.broke++;
           if (g.mustDiscardAfterClaim && taken[seat] === x.tile) s.back++;
         }
         g.applyAct(seat, x);
@@ -188,11 +238,12 @@ function match(a, b, walls, seed) {
     if (g.result.type !== 'win') { s.draws++; continue; }
     s.wins++;
     s.mine += g.result.winners.filter((w) => w.player === me).length;
+    s.ligu += g.result.winners.filter((w) => w.breakdown.some((x) => x.name === '哩咕哩咕')).length;
     s.points += MJ.payments(g.result, { dealerIndex: g.dealerIndex, base: 30, per: 10 }).delta[me];
   }
   s.ms.sort((x, y) => x - y);
   s.share = s.mine / s.wins;
-  console.log(`       ${a} against three ${b}: ${(100 * s.share).toFixed(1)}% of the wins, ${(100 * s.draws / s.hands).toFixed(1)}% draws, ` +
+  console.log(`       ${a} against three ${b}${house ? ', 哩咕哩咕 on (won that way: ' + s.ligu + ')' : ''}: ${(100 * s.share).toFixed(1)}% of the wins, ${(100 * s.draws / s.hands).toFixed(1)}% draws, ` +
     `${(s.points / s.hands).toFixed(1)} points a hand, ${s.hands} hands; a decision of ${a} takes ${s.ms[s.ms.length >> 1].toFixed(2)} ms, 99% under ${s.ms[Math.floor(s.ms.length * 0.99)].toFixed(1)} ms`);
   assert.equal(s.broke, 0, 'no ready hand is broken up');
   assert.equal(s.back, 0, 'no claimed tile is thrown back');
@@ -205,6 +256,12 @@ test('賭神 beats three 老手 (25% would be equal)', () => {
 });
 test('老手 beats three 菜鳥', () => assert.ok(match('normal', 'easy', WALLS, 2).share > 0.29));
 test('菜鳥 loses against three 老手', () => assert.ok(match('easy', 'normal', WALLS, 3).share < 0.21));
+test('with 哩咕哩咕 on: still legal and fast, the order of the levels stays, and it does get won', () => {
+  const top = match('hard', 'normal', WALLS, 5, LIGU), low = match('easy', 'easy', WALLS, 6, LIGU);
+  assert.ok(top.share > 0.28, 'share of the wins ' + top.share);
+  assert.ok(top.ms[Math.floor(top.ms.length * 0.99)] < 30, 'fast enough');
+  assert.ok(top.ligu + low.ligu > 0, 'nobody ever made it');
+});
 test('no table ends in a draw too often', () => {
   for (const level of LEVELS) {
     const s = match(level, level, Math.ceil(WALLS / 2), 4);

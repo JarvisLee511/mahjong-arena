@@ -11,6 +11,7 @@
 
    Hand size: 16 concealed; dealer draws to 17 to start.
    A win = 5 melds (sets of 3) + 1 pair = 17 tiles.
+   House rule 哩咕哩咕: 7 pairs + 1 triplet, all concealed, wins too.
    ============================================================ */
 
 (function (root) {
@@ -196,25 +197,63 @@
     }
     return false;
   }
-  function canWin(concealed, exposedMeldCount) {
-    return concealed.length === (5 - exposedMeldCount) * 3 + 2 && winsWith(toCounts(concealed));
+  // 哩咕哩咕:七個對子加一組刻子,全部在手上。四張一樣的當兩對
+  function isLigu(c) {
+    let n = 0, triplets = 0;
+    for (let i = 0; i < 34; i++) {
+      n += c[i];
+      if (c[i] === 3) triplets++; else if (c[i] === 1) return false;
+    }
+    return n === 17 && triplets === 1;
+  }
+  // ligu = 這桌有開哩咕哩咕
+  function canWin(concealed, exposedMeldCount, ligu) {
+    if (concealed.length !== (5 - exposedMeldCount) * 3 + 2) return false;
+    const c = toCounts(concealed);
+    return winsWith(c) || (!!ligu && !exposedMeldCount && isLigu(c));
   }
 
   // Given a hand (concealed tiles) + exposed melds, list which tiles,
   // if drawn/claimed, complete a win. (聽牌 / waits)
-  function winningTiles(concealed, exposedMelds) {
+  function winningTiles(concealed, exposedMelds, ligu) {
     if (concealed.length !== (5 - exposedMelds.length) * 3 + 1) return [];
-    const c = toCounts(concealed), used = c.slice(), waits = [];
+    const c = toCounts(concealed), used = c.slice(), waits = [], pairs = !!ligu && !exposedMelds.length;
     for (const m of exposedMelds) for (const t of m.tiles) used[tileIndex(t)]++;
     for (let i = 0; i < 34; i++) {
       if (used[i] >= 4) continue;           // 四張都在自己這裡,聽不到了
       c[i]++;
-      if (winsWith(c)) waits.push(indexToTile(i));
+      if (winsWith(c) || (pairs && isLigu(c))) waits.push(indexToTile(i));
       c[i]--;
     }
     return waits;
   }
-  const isTenpai = (concealed, exposedMelds) => winningTiles(concealed, exposedMelds).length > 0;
+  const isTenpai = (concealed, exposedMelds, ligu) => winningTiles(concealed, exposedMelds, ligu).length > 0;
+
+  // =====================================================================
+  //  加玩的規則:開桌的人自己開關,預設都不開
+  //    house = { leopard 豹子, dice 骰規, ligu 哩咕哩咕, migi 咪幾 }
+  // =====================================================================
+  const HOUSE = [
+    { id: 'leopard', name: '豹子', note: '開門的三顆骰子擲出一樣的點數,這一局輸贏乘 3,底和台一起乘。' },
+    { id: 'dice', name: '骰規', note: '開門擲出全紅(都是 1 或 4)加 1 台,順子(像 2、3、4)加 2 台,誰胡都加。' },
+    { id: 'ligu', name: '哩咕哩咕', note: '七個對子加一組刻子也能胡,8 台。不能吃碰槓,四張一樣可以當兩對。' },
+    { id: 'migi', name: '咪幾', note: '天聽和地聽合稱咪幾,都算 8 台。不開就是天聽 8 台、地聽 4 台。' },
+  ];
+  // 存檔、連線送來的資料:只認得這四個開關
+  function houseOf(x) {
+    const h = {};
+    for (const r of HOUSE) h[r.id] = !!(x && x[r.id] === true);
+    return h;
+  }
+  // 開門的三顆骰子算什麼。1-1-1 和 4-4-4 是豹子也是全紅:先加台,再乘 3
+  function diceRule(dice, house) {
+    const h = house || {}, d = (Array.isArray(dice) ? dice : []).slice().sort((a, b) => a - b), out = { times: 1, items: [] };
+    if (d.length !== 3) return out;
+    if (h.leopard && d[0] === d[2]) out.times = 3;
+    if (h.dice && d.every((n) => n === 1 || n === 4)) out.items.push({ name: '骰子全紅', tai: 1 });
+    if (h.dice && d[1] === d[0] + 1 && d[2] === d[1] + 1) out.items.push({ name: '骰子順子', tai: 2 });
+    return out;
+  }
 
   // =====================================================================
   //  台數 — 明星三缺一官方十六張台數表,並勾選「見花見字」
@@ -231,12 +270,13 @@
   //    selfDraw, winTile, flowers:[tiles], exposedMelds:[{type,subtype,tiles,concealed}],
   //    isFirstDraw(配牌後第一次摸牌 → 天胡 / 地胡),
   //    byRobKong(搶槓胡), byKongDraw(加槓、暗槓、花牌補進來的那張),
-  //    byLastTile(海底最後一張), ready('tian' | 'di' | 'ready' | null)
+  //    byLastTile(海底最後一張), ready('tian' | 'di' | 'ready' | null),
+  //    house(加玩的規則), dice(開門的三顆骰子)
   //  }
   // =====================================================================
   const MAX_STREAK = 10;
 
-  // 給說明畫面用,順序照官方台數表;七搶一是本桌自己加的規則
+  // 給說明畫面用,順序照官方台數表;七搶一是本桌自己加的規則,最後幾條要開桌時打開才算
   const TAI_TABLE = [
     { name: '莊家', tai: 1, note: '莊家胡牌,或胡的是莊家的牌。閒家自摸時只有莊家那一份多付。' },
     { name: '連N拉N', tai: 2, note: '每連莊一次加 2 台,和莊家同時算:連1拉1 共 3 台、連2拉2 共 5 台,最多算到連10拉10。' },
@@ -274,12 +314,17 @@
     { name: '槓牌', tai: 1, note: '明槓或加槓,一組 1 台。' },
     { name: '暗槓', tai: 2, note: '暗槓一組 2 台,不再算槓牌。' },
     { name: '七搶一', tai: 8, note: '本桌規則:手上有七張花,別人摸到第八張時直接胡他。' },
+    { name: '哩咕哩咕', tai: 8, house: 'ligu', note: '七個對子加一組刻子,沒有吃碰槓,四張一樣可以當兩對。門清不另外算,自摸、獨聽、字牌刻子、混一色照加。' },
+    { name: '咪幾', tai: 8, house: 'migi', note: '莊家打出第一張牌就宣告聽牌,或是桌上打出八張以內、還沒有人吃碰明槓時宣告聽牌。取代天聽和地聽,過水就失效。' },
+    { name: '骰子全紅', tai: 1, house: 'dice', note: '開門的三顆骰子都是 1 或 4。' },
+    { name: '骰子順子', tai: 2, house: 'dice', note: '開門的三顆骰子連號,像 2、3、4。' },
   ];
 
   function scoreWin(concealed, ctx) {
     ctx = ctx || {};
-    const exposed = ctx.exposedMelds || [];
+    const exposed = ctx.exposedMelds || [], ligu = !!(ctx.house && ctx.house.ligu);
     const decs = decompositions(concealed, exposed.length);
+    if (ligu && !exposed.length && isLigu(toCounts(concealed))) decs.push(pairsOf(concealed));
     if (!decs.length) return null;
 
     // 胡之前聽幾種牌(莊家天胡沒有「聽」的階段,不算獨聽)
@@ -288,7 +333,7 @@
     if (at >= 0 && !isHeavenly(ctx)) {
       const before = concealed.slice();
       before.splice(at, 1);
-      singleWait = winningTiles(before, exposed).length === 1;
+      singleWait = winningTiles(before, exposed, ligu).length === 1;
     }
 
     let best = null;
@@ -297,6 +342,17 @@
       if (!best || s.tai > best.tai) best = s;
     }
     return withDealer(best, ctx);
+  }
+
+  // 哩咕哩咕的拆法:一組刻子和七個對子
+  function pairsOf(concealed) {
+    const c = toCounts(concealed), pairs = [], melds = [];
+    for (let i = 0; i < 34; i++) {
+      const t = indexToTile(i);
+      if (c[i] === 3) melds.push({ type: 'pung', tiles: [t, t, t] });
+      else for (let k = 0; k < c[i]; k += 2) pairs.push(t);
+    }
+    return { ligu: true, melds, pair: null, pairs };
   }
 
   // 花胡:'八仙過海'(自己湊滿八張花)或 '七搶一'(搶別人摸到的第八張)
@@ -313,7 +369,7 @@
     const many = (name, n, each) => add(n > 1 ? name + 'x' + n : name, n * each);
     const selfDraw = !!ctx.selfDraw;
     const winTile = ctx.winTile || null;
-    const flowers = ctx.flowers || [];
+    const flowers = ctx.flowers || [], migi = !!(ctx.house && ctx.house.migi);
     const pair = dec.pair;
 
     const pungs = [], chows = [];
@@ -331,7 +387,7 @@
       if (selfDraw || m.tiles[0] !== winTile) ownTriplets++;
     }
     const closed = exposed.every((m) => m.concealed);   // 暗槓不影響門清
-    const allTiles = [pair];
+    const allTiles = dec.ligu ? dec.pairs.slice() : [pair];
     for (const m of pungs) allTiles.push(m.tiles[0]);
     for (const m of chows) allTiles.push(m.tiles[0]);
     const suits = new Set(allTiles.filter(isSuited).map(suitOf));
@@ -360,13 +416,16 @@
     if (chows.length === 5 && !selfDraw && !honors && !flowers.length && !singleWait &&
         dec.melds.some((m) => m.tiles.includes(winTile))) add('平胡', 2);
     if (pungs.length === 5) add('碰碰胡', 4);
+    if (dec.ligu) add('哩咕哩咕', 8);
     if (ctx.isFirstDraw && selfDraw) {
       if (isHeavenly(ctx)) add('天胡', 24); else add('地胡', 16);
     }
     if (singleWait && !lastOne) add('獨聽', 1);
-    if (ctx.ready === 'di') add('地聽', 4);
-    if (ctx.ready === 'tian') add('天聽', 8);
-    if (selfDraw && closed) add('門清自摸', 3);
+    if (migi && (ctx.ready === 'di' || ctx.ready === 'tian')) add('咪幾', 8);
+    else if (ctx.ready === 'di') add('地聽', 4);
+    else if (ctx.ready === 'tian') add('天聽', 8);
+    if (dec.ligu) add('自摸', selfDraw ? 1 : 0);      // 一定門清,門清不另外算
+    else if (selfDraw && closed) add('門清自摸', 3);
     else if (selfDraw) add('自摸', 1);
     else if (closed) add('門清', 1);
     if (!bigWinds && !smallWinds) for (const m of winds) add('風牌(' + WIND_NAMES[m.tiles[0]] + ')', 1);
@@ -400,7 +459,7 @@
     const everybody = dealerTai({ winner, payer: drawn ? null : ctx.loserIndex, dealerIndex, streak });
     const extra = ctx.selfDraw && dealerIndex != null && winner !== dealerIndex
       ? dealerTai({ winner, payer: dealerIndex, dealerIndex, streak }) : null;
-    const breakdown = everybody.concat(s.breakdown);
+    const breakdown = everybody.concat(s.breakdown, diceRule(ctx.dice, ctx.house).items);
     return {
       tai: sumTai(breakdown), breakdown, decomposition: s.decomposition,
       dealerExtra: extra ? { tai: sumTai(extra), breakdown: extra } : null,
@@ -408,7 +467,7 @@
   }
 
   // 一局的輸贏:result 是 game.result(一家胡、一炮多響、花胡、流局都可以)
-  //   points = base + tai × per;自摸三家付,放槍由放槍的人付給每一個胡的人
+  //   points = (base + tai × per) × result.times(豹子是 3);自摸三家付,放槍由放槍的人付給每一個胡的人
   function payments(result, opts) {
     const { dealerIndex = null, base = 0, per = 0 } = opts || {};
     const delta = [0, 0, 0, 0], lines = [];
@@ -418,7 +477,7 @@
       for (let from = 0; from < 4; from++) {
         if (from === w.player || (!drawn && from !== result.loser)) continue;
         const extra = drawn && from === dealerIndex && w.dealerExtra ? w.dealerExtra.tai : 0;
-        const tai = w.tai + extra, points = base + tai * per;
+        const tai = w.tai + extra, points = (base + tai * per) * (result.times || 1);
         delta[from] -= points;
         delta[w.player] += points;
         lines.push({ from, to: w.player, tai, points });
@@ -435,6 +494,7 @@
     tileIndex, indexToTile, toCounts,
     enumerate, decompositions, canWin, winningTiles, isTenpai,
     scoreWin, scoreFlowerWin, dealerTai, payments, TAI_TABLE,
+    HOUSE, houseOf, diceRule,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = MJ;

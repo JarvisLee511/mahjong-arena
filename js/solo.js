@@ -4,16 +4,17 @@
 (function () {
   'use strict';
   const $ = (s) => document.querySelector(s);
-  const V = window.MJView, SOUND = window.MJSound, Session = window.MJSession, Chars = window.MJChars;
+  const V = window.MJView, SOUND = window.MJSound, Session = window.MJSession, Chars = window.MJChars, MJ = window.MJ;
 
   const PEOPLE = ['你', '阿明', '秀蓮', '土豆伯'];
-  const cfg = Object.assign({ rule: 'std', lvl: 'normal', len: 'round', stake: '30/10' }, V.prefs.table);
-  let table = null, leaving = false;
+  const cfg = Object.assign({ rule: 'std', lvl: 'normal', len: 'round', stake: '30/10' }, V.prefs.table);      // 大廳選的;開桌時複製一份,打到完都不變
+  cfg.house = MJ.houseOf(cfg.house);
+  let table = null, tableCfg = null, leaving = false;
 
   // ---------- 單機牌局 ------------------------------------------
   const newPeople = () => PEOPLE.map((name, i) => ({ name, bust: Chars.bustOf(name, i), ai: i > 0 }));
   function save(state, paused) {
-    if (!leaving || paused) Session.save(Object.assign({ kind: 'solo', inTable: !paused, paused: !!paused, cfg: Object.assign({}, cfg) }, state));
+    if (!leaving || paused) Session.save(Object.assign({ kind: 'solo', inTable: !paused, paused: !!paused, cfg: tableCfg }, state));
   }
   // 打牌的時候螢幕不要自己關掉;切出去再回來要重新申請一次
   let awake = null;
@@ -27,14 +28,14 @@
     Session.setScene('game'); V.enterTable(); stayAwake();
     if ($('#btnMusic').dataset.on !== '0') SOUND.bgmStart('game'); else SOUND.bgmStop();
   }
-  function open(people, table_cfg) { if (table) table.close(); table = window.MJHost.create({ people, cfg: table_cfg, save }); }
+  function open(people, rules) { if (table) table.close(); tableCfg = rules; table = window.MJHost.create({ people, cfg: rules, save }); }
   function startSolo() { open(newPeople(), Object.assign({}, cfg)); enter(); table.newMatch(); }
   function resume(saved) {                           // 接著打:從存檔回到牌桌
     try {
       const people = Array.isArray(saved.people) && saved.people.length === 4 ? saved.people.map((q) => Object.assign({}, q, { auto: false })) : newPeople();
       // 舊版存檔沒有 match:分數、莊家直接放在外面
       const state = saved.match ? saved : Object.assign({}, saved, { match: { scores: saved.scores, dealerIndex: saved.dealerIndex, streak: saved.streak, roundWind: saved.roundWind, dealerPasses: saved.dealerPasses, sessionStats: saved.sessionStats } });
-      open(people, Object.assign({}, cfg, saved.cfg)); enter(); table.restore(state);
+      open(people, Object.assign({}, cfg, { house: null }, saved.cfg)); enter(); table.restore(state);       // 舊存檔沒有加玩的規則:照原本的打完
       return true;
     } catch (e) { if (table) table.close(); table = null; V.leaveTable(); Session.setScene('lobby'); Session.clear(saved); return false; }
   }
@@ -69,6 +70,18 @@
     mark();
   }
   seg('ruleSeg', 'rule'); seg('lvlSeg', 'lvl'); seg('lenSeg', 'len'); seg('stakeSeg', 'stake');
+  // 加玩的規則:一條一條開關,按了就在下面說明
+  (function () {
+    const wrap = $('#houseSeg'), mark = () => wrap.querySelectorAll('button').forEach((b) => { const on = cfg.house[b.dataset.house]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    wrap.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const rule = MJ.HOUSE.find((x) => x.id === b.dataset.house), on = !cfg.house[rule.id];
+      cfg.house = Object.assign({}, cfg.house, { [rule.id]: on });
+      V.setPref('table', Object.assign({}, cfg)); mark();
+      $('#lobbyHint').textContent = (on ? '開了「' : '關掉「') + rule.name + '」:' + rule.note;
+    });
+    mark();
+  })();
   $('#btnJoinToggle').addEventListener('click', () => { const f = $('#joinField'); f.style.display = f.style.display === 'none' ? 'flex' : 'none'; if (f.style.display === 'flex') $('#codeInput').focus(); });
   $('#btnSolo').addEventListener('click', async () => {
     SOUND.unlock();

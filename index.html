@@ -15,8 +15,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=LXGW+WenKai+TC:wght@700&family=Bebas+Neue&display=swap">
-<link rel="stylesheet" href="css/style.css?v=44">
-<link rel="stylesheet" href="css/table.css?v=18">
+<link rel="stylesheet" href="css/style.css?v=45">
+<link rel="stylesheet" href="css/table.css?v=19">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.json">
@@ -62,7 +62,14 @@
         <button type="button" data-stake="50/20">底50/台20</button>
         <button type="button" data-stake="100/50">底100/台50</button>
       </div>
-      <div class="hint" id="lobbyHint">單機:你和三位電腦,從抓位、擲骰開始打。<br>連線:房主選好設定開房,朋友輸房號入座。</div>
+      <div class="seg extras" id="houseSeg" role="group" aria-label="加玩的規則,可以開好幾條">
+        <span class="seg-label" aria-hidden="true">加玩</span>
+        <button type="button" data-house="leopard" aria-pressed="false">豹子</button>
+        <button type="button" data-house="dice" aria-pressed="false">骰規</button>
+        <button type="button" data-house="ligu" aria-pressed="false">哩咕哩咕</button>
+        <button type="button" data-house="migi" aria-pressed="false">咪幾</button>
+      </div>
+      <div class="hint" id="lobbyHint" aria-live="polite">單機:你和三位電腦,從抓位、擲骰開始打。<br>連線:房主選好設定開房,朋友輸房號入座。</div>
     </div>
     <div class="lob-col">
       <button class="btn" id="btnContinue" type="button" hidden>繼續上次的牌局</button>
@@ -103,7 +110,7 @@
     <button class="tool" id="btnAuto" type="button" aria-pressed="false">託管</button>
     <button class="tool" id="btnEmote" type="button">喊話</button>
   </div>
-  <div class="pill" id="roundPill"><b class="round"></b><span class="left"></span><span class="dice" role="img"></span><span class="room" id="pillCode"></span></div>
+  <div class="pill" id="roundPill"><b class="round"></b><span class="left"></span><span class="dice" role="img"></span><span class="luck"></span><span class="room" id="pillCode"></span></div>
 
   <div class="band" id="band">
     <div class="hint-box" id="hint"></div>
@@ -145,21 +152,21 @@
 <div id="result"><div class="result-card" id="resultCard" role="dialog" aria-label="結算"></div></div>
 
 <script src="js/tiles-art.js?v=29"></script>
-<script src="js/engine.js?v=30"></script>
-<script src="js/game.js?v=35"></script>
-<script src="js/match.js?v=2"></script>
+<script src="js/engine.js?v=31"></script>
+<script src="js/game.js?v=36"></script>
+<script src="js/match.js?v=3"></script>
 <script src="js/session.js?v=4"></script>
-<script src="js/ai.js?v=29"></script>
+<script src="js/ai.js?v=30"></script>
 <script src="js/sound.js?v=40"></script>
 <script src="js/busts.js?v=1"></script>
 <script src="js/characters.js?v=2"></script>
 <script src="js/table3d.js?v=2"></script>
-<script src="js/ui.js?v=49"></script>
-<script src="js/opening.js?v=2"></script>
-<script src="js/effects.js?v=1"></script>
-<script src="js/host.js?v=2"></script>
-<script src="js/solo.js?v=1"></script>
+<script src="js/ui.js?v=50"></script>
+<script src="js/opening.js?v=3"></script>
+<script src="js/effects.js?v=2"></script>
+<script src="js/host.js?v=3"></script>
+<script src="js/solo.js?v=2"></script>
 <script src="js/net.js?v=36"></script>
-<script src="js/online.js?v=42"></script>
+<script src="js/online.js?v=43"></script>
 </body>
 </html>

@@ -193,9 +193,17 @@
     };
   }
 
+  // 開門的骰子擲出豹子、全紅、順子(這桌有開才算)。回傳 [前面, 擲出什麼, 後面],沒有就是 null
+  function luckOf(dice, house) {
+    const r = MJ.diceRule(dice, house), what = r.items.map((x) => x.name.replace('骰子', '')), effect = r.items.map((x) => '加 ' + x.tai + ' 台');
+    if (r.times > 1) { what.unshift('豹子'); effect.push('輸贏乘 ' + r.times); }
+    return what.length ? ['擲出', what.join('、'), ',這一局' + effect.join('、')] : null;
+  }
+
   // o = { script, view(發完牌的畫面), ask(輪到我擲骰時要不要讓我按), skippable }
   async function deal(o) {
     const sc = o.script, v = o.view, my = v.mySeat, mode = o.mode || V.openingMode(), posOf = (p) => (p - my + 4) & 3;
+    let luck = luckOf(sc.dice, v.house);             // 還沒講過的
     const name = (p) => v.players[p].name;
     const players = v.players.map((p) => Object.assign({}, p, { flowers: [], melds: [], discards: [], declared: false }));
     const before = (dealer, streak) => Object.assign({}, v, { phase: 'deal', turn: -1, dealerIndex: dealer, streak, players, dice: null, result: null, locked: null, furiten: false });
@@ -228,6 +236,7 @@
       const sum = GM.diceSum(sc.dice), start = posOf(sc.thrower), own = sc.thrower === my;
       say(sc.first ? '東位 ' : '莊家 ', [name(sc.thrower)], own && o.ask ? ',請擲骰' : ' 擲骰');
       await throwDice(sc.dice, start, own && o.ask);
+      if (luck) { say(luck[0], [luck[1]], luck[2]); luck = null; fx('kong'); await sleep(mode === 'quick' ? 2600 : 1700); }
       say(sc.dice.join(' + ') + ' = ', [sum + ' 點'], sc.first ? ',數出第一個莊家' : ',數出從誰面前開門');
       await sleep(620); await countSeats(start, sum);
       if (sc.first) { table(sc.dealer, 0); say([name(sc.dealer)], ' 起莊,也在莊家面前開門'); } else say('從 ', [name(sc.owner)], ' 面前開門');
@@ -288,6 +297,7 @@
       }
     } catch (e) { if (e !== STOP) { end(); throw e; } }
     T.settle(); end();
+    if (luck) V.toast(luck.join(''), 2600);          // 沒看開局動畫的人也要知道
   }
 
   // 洗牌:144 張在桌上攪

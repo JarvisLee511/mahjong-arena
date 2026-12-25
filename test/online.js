@@ -65,6 +65,7 @@ function tab(kind, o) {
   const dom = new Map(), $ = (sel) => { if (!dom.has(sel)) dom.set(sel, element(c, sel)); return dom.get(sel); };
   // 會自己出手的人:畫面一變就想一下,再做一個合法的動作
   function think() {
+    const turn = c.turn = (c.turn || 0) + 1;         // 畫面換了,之前想到一半的就不算
     const v = c.view, h = c.handlers; if (!v || !h || c.sent || c.mute || v.phase === 'over') return;
     let go = null; const any = (a) => a[Math.floor(Math.random() * a.length)];
     if (v.phase === 'swap') { if (v.swap && !v.swap.done) go = () => h.onSwap(v.myHand.slice(0, 3)); } else if (v.myActions) {
@@ -74,7 +75,6 @@ function tab(kind, o) {
       const win = v.myClaims.find((a) => a.type === 'hu');
       go = () => h.onClaim(win || (Math.random() < 0.35 ? any(v.myClaims) : { type: 'pass' }));
     }
-    const turn = c.turn = (c.turn || 0) + 1;
     if (go) setT(() => { if (c.turn === turn && !c.asleep && !c.dead && !c.sent) go(); }, REACT);
   }
   const view = {
@@ -86,11 +86,19 @@ function tab(kind, o) {
   c.log = [];
   const opening = {
     busy: false, scriptOf: () => ({}), stop: async () => {}, skip() {}, wake() {},
-    seats: async (q) => { const left = new Set([0, 1, 2, 3]); for (const p of q.draw.order) { const r = await q.pick(p, async () => [...left][0]); if (!r) return; left.delete(r.index); } },
+    seats: async (q) => {
+      const left = new Set([0, 1, 2, 3]);
+      for (const p of q.draw.order) {
+        if (o.slow && kind === 'host') await new Promise((r) => setT(r, o.slow));      // 房主的動畫比朋友慢
+        const r = await q.pick(p, async () => (c.chose = [...left].pop())); if (!r) return;
+        if (p === q.me) c.got = r.index;
+        left.delete(r.index);
+      }
+    },
     deal: async () => { c.deals++; },
   };
   const send = async (type, payload, to) => {
-    if (c.offline || !c.code) return false;
+    if (c.offline || c.dead || !c.code) return false;
     deliver(c, { type, payload: copy(payload), from: c.cid, to: to || null, pub: /join|welcome/.test(type) ? c.id.pub : undefined });
     return true;
   };
@@ -118,7 +126,7 @@ function tab(kind, o) {
   };
   const store = new Map();
   const box = {
-    window: c.win, setTimeout: setT, clearTimeout: clearT, performance: { now: () => now }, console, URLSearchParams, navigator: {}, location: { origin: '', pathname: '', search: '' },
+    window: c.win, setTimeout: (fn, ms) => setT(() => { if (!c.dead) fn(); }, ms), clearTimeout: clearT, performance: { now: () => now }, console, URLSearchParams, navigator: {}, location: { origin: '', pathname: '', search: '' },
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
     document: { querySelector: (s) => (s === '#room' && !dom.has(s) ? null : $(s)), querySelectorAll: () => [], createElement: (t) => element(c, t), body: element(c, 'body'), addEventListener() {}, get hidden() { return c.asleep; } },
   };
@@ -158,6 +166,14 @@ test('網路正常:40 局都打完,沒有人被電腦代打,三邊看到同樣�
     assert.equal(new Set(r.all.map((c) => c.view.mySeat)).size, 3, '三個人坐在不同的位子');
   }
   assert.equal(stuck, 0);
+});
+
+test('抓位:朋友的畫面比房主快、點得早,也要抓到自己點的那一張', async () => {
+  for (let i = 0; i < 20; i++) {
+    const r = await room({ slow: 900 }), at = now; await run(60000, () => r.host.deals > 0);
+    assert.ok(r.host.deals && now - at < 8000, '等了 ' + (now - at) + ' 毫秒');
+    await run(1000); for (const g of r.guests) assert.equal(g.got, g.chose);
+  }
 });
 
 test('客人的畫面看不到別人的手牌和牌山', async () => {
@@ -274,6 +290,30 @@ test('換三張、連打三局', async () => {
     const r = await room({ cfg: { rule: 'swap' }, hands: 3 }); await run(6e6, () => r.host.hands >= 3 && settled(r));
     assert.equal(r.host.hands, 3); assert.ok(settled(r)); assert.equal(scores(r.guests[1].view), scores(r.host.view)); assert.equal(r.host.lockouts, 0);
   }
+});
+
+test('房主開了加玩的規則:朋友在等待室看得到,牌桌照同一套算,重新整理也不會變', async () => {
+  const house = { leopard: true, dice: true, ligu: true, migi: true }; let odd = 0, plain = 0;
+  for (let i = 0; i < 30 || (!(plain && odd) && i < 300); i++) {              // 豹子、全紅、順子加起來是六分之一,多打幾局一定會有
+    const r = await room({ cfg: { house } });
+    for (const g of r.guests) assert.ok(g.made.some((e) => e.textContent === '十六張 · 一圈 · 底 30、台 10\n加玩 豹子、骰規、哩咕哩咕、咪幾'), '等待室要寫出規則');
+    await run(3e6, () => over(r.host) && settled(r)); assert.ok(over(r.host) && settled(r));
+    const game = r.host.game(), v = r.guests[0].view, rule = MJ.diceRule(game.dice, house);
+    assert.deepEqual(copy(v.house), house); assert.deepEqual(copy(v.dice), game.dice); assert.equal(scores(v), scores(r.host.view));
+    if (v.result.type !== 'win') continue;
+    assert.equal(v.result.times, rule.times); if (rule.times > 1 || rule.items.length) odd++; else plain++;
+    for (const w of v.result.winners) for (const x of rule.items) assert.ok(w.breakdown.some((b) => b.name === x.name && b.tai === x.tai));
+    assert.deepEqual(copy(v.delta), MJ.payments(game.result, { dealerIndex: game.dealerIndex, base: 30, per: 10 }).delta);
+  }
+  assert.ok(plain && odd, '兩種都要測到');
+  const r = await room({ cfg: { house } }); await run(15000); if (over(r.host)) return;
+  const old = r.host; old.dead = true; clients.splice(clients.indexOf(old), 1);
+  const host = tab('host2', { session: old.saved }); r.host = host; await run(1, () => host.game());
+  assert.deepEqual(copy(host.game().house), house); assert.deepEqual(copy(old.saved.cfg.house), house);
+});
+test('沒開的時候,等待室不會多出加玩的字,畫面資料寫明都沒開', async () => {
+  const r = await room(); assert.ok(r.guests[0].made.some((e) => e.textContent === '十六張 · 一圈 · 底 30、台 10'));
+  await run(3e6, () => over(r.host) && settled(r)); assert.deepEqual(copy(r.guests[0].view.house), MJ.houseOf()); assert.equal(r.guests[0].view.result.times || 1, 1);
 });
 
 test('真人遲遲不決定要不要吃碰胡:時間到由電腦決定,牌局不會停住', async () => {

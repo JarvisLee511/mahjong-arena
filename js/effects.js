@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const V = window.MJView, SOUND = window.MJSound, Chars = window.MJChars, MJ = window.MJ;
-  const CALL = { pung: ' 碰!', kong: ' 槓!', chow: ' 吃' };
+  const CALL = { pung: ' 碰!', kong: ' 槓!', chow: ' 吃' }, EARLY = { tian: ' 天聽!', di: ' 地聽!' };
   const TALK = { pung: [0.6, 'happy'], kong: [0.7, 'happy'], chow: [0.4, null], ready: [0.8, 'smug'] };
 
   // people 照座位排;只有電腦角色會講話
@@ -17,7 +17,7 @@
     if (Math.random() >= prob) return;
     const text = Chars.line(people[seat].name, ev); if (text) (e.bubbles = e.bubbles || []).push([seat, text]);
   }
-  function fromEvent(type, p, people) {
+  function fromEvent(type, p, people, house) {       // house = 這桌加玩的規則
     const name = people[p.player] ? people[p.player].name : '';
     if (type === 'discard') { const e = { fx: ['discard'], tile: p.tile }; talk(e, people, p.player, 'chatter', 0.07); return e; }
     if (type === 'flower') return { fx: ['flip'] };
@@ -25,7 +25,7 @@
     if (type === 'win') return { fx: ['hu'], voice: p.selfDraw ? 'tsumo' : 'hu' };
     if (!TALK[type]) return null;
     const e = type === 'ready'
-      ? { fx: ['tick'], big: 'ready', who: name + ({ tian: ' 天聽!', di: ' 地聽!' }[p.kind] || ' 聽!') }
+      ? { fx: ['tick'], big: 'ready', who: name + (!EARLY[p.kind] ? ' 聽!' : house && house.migi ? ' 咪幾!' : EARLY[p.kind]) }
       : { fx: [type], voice: type, big: type, who: name + CALL[type] };
     talk(e, people, p.player, type, TALK[type][0], TALK[type][1]);
     return e;

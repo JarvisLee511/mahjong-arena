@@ -10,7 +10,7 @@
   const $ = (s) => document.querySelector(s);
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const V = window.MJView, Net = window.MJNet, Solo = window.MJSolo, Session = window.MJSession, SOUND = window.MJSound;
-  const Opening = window.MJOpening, Effects = window.MJEffects, Chars = window.MJChars;
+  const Opening = window.MJOpening, Effects = window.MJEffects, Chars = window.MJChars, MJ = window.MJ;
   const PROTO = 2, BOTS = ['阿明', '秀蓮', '土豆伯'];
   const BEAT = 4000, LOST = 14000, QUIET = 12000;    // 報平安的間隔、多久沒聽到客人/房主算斷線
   const RETRY = 3500;                                // 動作送出後這麼久沒有新畫面,就重新敲門
@@ -20,7 +20,7 @@
 
   let mode = null, me = null, started = false, pulse = 0;                     // mode:'host' | 'guest';me:自己的鑰匙
   let slots = [], table = null, cfg = null;                                   // 房主
-  let slot = null, myName = '', roster = [], status = '', heard = 0;          // 客人
+  let slot = null, myName = '', roster = [], status = '', heard = 0, rules = '';          // 客人;rules:房主選的規則
   let last = null, lastSig = '', sentAt = 0, watch = null, knocks = 0, knocking = false, knockTimer = null;
 
   // ============================================================
@@ -31,17 +31,22 @@
     lost: '找不到房主。請確認房號沒打錯,房主也要停在等待畫面。這裡會一直重試。',
     full: '這個房間已經滿了,或是牌局已經開始。', old: '房主的網頁是舊版。請房主重新整理,再開一次房。',
   };
+  const rulesOf = (c) => {
+    const house = MJ.houseOf(c.house), extra = MJ.HOUSE.filter((x) => house[x.id]).map((x) => x.name).join('、');
+    return (c.rule === 'swap' ? '換三張' : '十六張') + ' · ' + (c.len === 'game' ? '一將' : '一圈') + ' · 底 ' + c.stake.replace('/', '、台 ') + (extra ? '\n加玩 ' + extra : '');
+  };
   function renderRoom() {
     let o = $('#room'); if (!o) { o = el('div'); o.id = 'room'; document.body.appendChild(o); }
     o.hidden = false;
     const host = mode === 'host', card = el('div', 'lobby-card room-card'), side = el('div', 'room-side'), list = el('div', 'room-roster');
     side.append(el('h1', 'room-title', '房號'), el('div', 'room-code', Net.code));
     if (host) {
-      side.append(el('p', 'room-note', '把房號告訴朋友。空位由電腦補。'), el('p', 'room-note gold', (cfg.rule === 'swap' ? '換三張' : '十六張') + ' · ' + (cfg.len === 'game' ? '一將' : '一圈') + ' · 底 ' + cfg.stake.replace('/', '、台 ')));
+      side.append(el('p', 'room-note', '把房號告訴朋友。空位由電腦補。'), el('p', 'room-note gold', rulesOf(cfg)));
       const share = el('button', 'btn ghost', '分享連結'); share.addEventListener('click', shareLink); side.appendChild(share);
       const go = el('button', 'btn room-start', '開始牌局'); go.addEventListener('click', startMatch); side.appendChild(go);
     } else {
       side.appendChild(el('p', 'room-note' + (/lost|full|old|off/.test(status) ? ' error' : ''), STATUS[status] || ''));
+      if (rules && status === 'seated') side.appendChild(el('p', 'room-note gold', rules));
       if (status === 'full') { const again = el('button', 'btn room-start', '再試一次'); again.addEventListener('click', () => { status = 'wait'; renderRoom(); knock(); }); side.appendChild(again); }
     }
     const out = el('button', 'btn ghost', '離開房間'); out.addEventListener('click', () => leave(Solo.toLobby)); side.appendChild(out);
@@ -159,7 +164,7 @@
     const name = String(d.name || '').trim().slice(0, 8) || '玩家', back = q.ai || q.away;
     if (fresh) q.name = slots.some((s, k) => s && k !== i && s.name === name) ? name + (i + 1) : name;
     Object.assign(q, { cid: from, key, seen: now(), ai: false, away: false });
-    Net.to(from, 'welcome', { v: PROTO, slot: i, started, roster: faces() });
+    Net.to(from, 'welcome', { v: PROTO, slot: i, started, roster: faces(), rules: rulesOf(cfg) });
     if (fresh || back) shareRoster();
     if (!started) { if (fresh) { renderRoom(); SOUND.fx('tick'); saveHost(); } return; }
     if (back) { tell(q.name + ' 回來了'); table.refresh(); }
@@ -222,7 +227,7 @@
     } else if (type === 'welcome') {
       stopKnock(); roster = d.roster || [];
       if (d.v !== PROTO) { status = 'old'; renderRoom(); return; }
-      slot = d.slot; status = 'seated';
+      slot = d.slot; status = 'seated'; rules = String(d.rules || '').slice(0, 60);
       if (d.started) { const late = !started; begin(); if (late && !last) V.toast('牌局進行中,下一個畫面就會接上', 2400); } else { started = false; renderRoom(); }
       saveGuest();
     }
