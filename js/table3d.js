@@ -73,7 +73,7 @@
     cam.B = D * ratio / (1 - ratio);
     cam.H = E / (cam.S0 * (1 - ratio));
     cam.hy = yFar - cam.H * scaleAt(D);
-    geo = layoutGeo({ W, D, E, yFar, rackTop, bandTop, usable });
+    geo = layoutGeo({ W, D, E, yFar, rackTop, bandTop, usable, left: anchors.safeL });
     paintTable();
     buildSprites();
     dirty = true;
@@ -526,7 +526,7 @@
     if (tw.next) tween(o, o.pose, tw.next);
     if (tw.done) tw.done(o);
   }
-  // 臨時的牌(飛到定位就消失,由 DOM 或名牌接手)
+  // 臨時的牌(飛到定位就消失,由 DOM 或桌上原本那張接手)
   let temp = 0;
   function fly(face, from, legs) {
     const key = 'tmp' + (++temp), o = set(key, face, from, {});
@@ -640,24 +640,25 @@
     return Object.assign(common, { x: (pos === 1 ? 1 : -1) * g.xWall, z, yaw: pos * 90, w: dz * 0.98, l: g.wallL * 0.9 });
   }
 
-  // 對家(上)那一排:左邊立著的手牌、右邊吃碰槓
-  function topRow(n, melds, drawn) {
-    const g = geo, hw = 0.98, mw = 1.12, gapM = 0.28, gapD = 0.35;
-    const meldLen = melds.length * (3 * mw + gapM);
-    const handLen = n * hw + (drawn ? gapD : 0);
-    const max = 2 * (g.hw - 1.6), k = Math.min(1, max / (handLen + meldLen + 0.5));
-    let x = -(handLen + meldLen + (melds.length ? 0.5 : 0)) * k / 2;
-    return { k, hw, mw, gapM, gapD, x0: x, handLen: handLen * k };
+  // 每一家面前擺了什麼:side = { n 立著幾張, drawn 最後一張是不是剛摸的, m 幾組吃碰槓, f 幾張花 }
+  // 對家(上)那一排:左邊立著的手牌,再來吃碰槓,最右邊是花
+  function topRow(side) {
+    const g = geo, hw = 0.98, mw = 1.12, gapM = 0.28, gapD = 0.35, gap = 0.5;
+    const handLen = side.n * hw + (side.drawn ? gapD : 0);
+    const meldLen = side.m ? gap + side.m * (3 * mw + gapM) : 0;
+    const len = handLen + meldLen + (side.f ? gap - (side.m ? gapM : 0) + side.f * mw : 0);
+    const k = Math.min(1, 2 * (g.hw - 1.6) / len), x0 = -len * k / 2;
+    return { k, hw, mw, gapM, gapD, x0, meldX: x0 + (handLen + gap) * k, flowerX: x0 + (len - side.f * mw) * k };
   }
-  function handPose(pos, i, n, melds, drawn) {
-    const g = geo, t = 0.5, h = 1.36;
+  function handPose(pos, i, side) {
+    const g = geo, t = 0.5, h = 1.36, { n, drawn } = side;
     if (pos === 2) {
-      const r = topRow(n, melds, drawn);
+      const r = topRow(side);
       // 剛摸的牌在他的右手邊(我們的左邊),隔開一點
       const off = drawn ? (i === n - 1 ? 0.5 : i + 1 + 0.5) * r.hw + (i === n - 1 ? 0 : r.gapD) : (i + 0.5) * r.hw;
       return { x: r.x0 + off * r.k, y: h / 2, z: g.topHandZ, yaw: 180, tilt: 90, w: r.hw * r.k, l: h, t };
     }
-    const s = sideRail(pos, n, melds, drawn);
+    const s = sideRail(side);
     const slot = drawn && i === n - 1 ? null : i;
     // 手牌從遠端排過來;剛摸的牌放在他的右手邊(下家=遠端,上家=近端)
     let z;
@@ -666,33 +667,64 @@
     else z = s.zFar - base0 - s.dz * (slot + 0.5);
     return { x: (pos === 1 ? 1 : -1) * g.xHand, y: h * 0.47, z, yaw: pos * 90, tilt: 90, w: s.dz * 0.97, l: h * 0.94, t };
   }
-  // 兩側的直行:手牌在遠端,吃碰槓在近端(離我們近、看得清楚),放不下就往桌心多開一行
-  function sideRail(pos, n, melds, drawn) {
-    const g = geo, top = g.y(g.sideY0), bottom = g.y(g.sideY1), m = melds.length;
-    const minHand = n * g.E * 0.031, room = bottom - top - minHand - 4;     // 立牌最少要的高度
-    let need = Math.min(g.E * 0.079, 1.3 * scaleAt(zOfY(g.y(0.5))) * 0.6);  // 一張側躺的牌在畫面上的高度
-    let inA = 0;
-    while (inA < m && room >= (inA + 1) * (need * 3 + 3)) inA++;
-    if (m - inA > 2) { inA = m - 2; need = Math.min(need, (room / inA - 3) / 3); }
+  // 兩側有兩行:外面那行手牌在遠端、吃碰槓在近端(離我們近、看得清楚);
+  // 裡面那行(手牌前面)從近端排起,先放外面放不下的吃碰槓,再放花
+  function sideRail(side) {
+    const g = geo, top = g.y(g.sideY0), bottom = g.y(g.sideY1), { n, m, f, drawn } = side;
+    const minHand = Math.max(n, 17 - 3 * m) * g.E * 0.031;                  // 立牌最少要的高度(照剛摸牌時的張數算,摸打之間才不會跳)
+    const roomA = bottom - top - minHand - 4, roomB = bottom - top - g.E * 0.048, gapF = 4;     // 裡面那行的遠端讓開對家的牌
+    const full = Math.min(g.E * 0.079, 1.3 * scaleAt(zOfY(g.y(0.5))) * 0.6);                    // 一張側躺的牌在畫面上的高度
+    // 幾組放外面、幾組放裡面:挑牌可以畫最大的那一種
+    let inA = 0, need = 0;
+    for (let a = m; a >= 0; a--) {
+      const b = m - a, needA = a ? (roomA / a - 3) / 3 : full, needB = b || f ? (roomB - b * 3 - (b && f ? gapF : 0)) / (b * 3 + f) : full;
+      const size = Math.min(full, needA, needB);
+      if (size > need + 0.01) { inA = a; need = size; }
+    }
     const meldH = need * 3 + 3;                                             // 一組的高度
-    const zFar = zOfY(top), zNear = zOfY(bottom), gap = 0.25;
+    const zFar = zOfY(top), gap = 0.25;
     const handBottom = bottom - inA * meldH - (inA ? 3 : 0);
     const span = zFar - zOfY(Math.max(top + minHand, handBottom)) - (drawn ? gap : 0);
-    return { zFar, zNear, dz: Math.min(span / Math.max(1, n), 0.92), gap, inA, meldH, need, top, bottom };
+    return { zFar, dz: Math.min(span / Math.max(1, n), 0.92), gap, inA, meldH, need, bottom, flowerY: bottom - (m - inA) * meldH - (m - inA ? gapF : 0) };
   }
-  function meldPose(pos, mi, ti, melds, n, drawn, kong4) {
+  // 兩側躺著的一張牌:畫面上從 y1 往遠端佔 need 高
+  function sideFlat(pos, y1, need, x, y) {
+    const b = geo.band(y1 - need, y1);
+    return { x: (pos === 1 ? 1 : -1) * x, y, z: b.z, yaw: pos * 90, tilt: 0, w: b.l * 0.98, l: 1.3, t: geo.tt };
+  }
+  function meldPose(pos, mi, ti, side, kong4) {
     const g = geo, t = g.tt, y = t / 2 + (kong4 ? t : 0);
     if (pos === 2) {
-      const r = topRow(n, melds, drawn);
-      const x = r.x0 + r.handLen + (0.5 + mi * (3 * r.mw + r.gapM) + (ti + 0.5) * r.mw) * r.k;
+      const r = topRow(side);
+      const x = r.meldX + (mi * (3 * r.mw + r.gapM) + (ti + 0.5) * r.mw) * r.k;
       return { x, y: y + 0.52 + (kong4 ? 0.1 : 0), z: g.topHandZ + 0.2 - (kong4 ? 0.25 : 0), yaw: 0, tilt: 38, w: r.mw * r.k * 0.98, l: 1.5 * r.k + 0.1, t };
     }
-    const s = sideRail(pos, n, melds, drawn);
+    const s = sideRail(side);
     const lane = mi < s.inA ? 0 : 1, row = lane ? mi - s.inA : mi;
-    const y1 = s.bottom - row * s.meldH, a = pos === 1 ? ti : 2 - ti;       // 牌序:照主人的左到右
-    const b = g.band(y1 - (a + 1) * s.need, y1 - a * s.need);
-    const x = lane ? g.xMeld : g.xHand;
-    return { x: (pos === 1 ? 1 : -1) * x, y, z: b.z, yaw: pos * 90, tilt: 0, w: b.l * 0.98, l: 1.3, t };
+    const a = pos === 1 ? ti : 2 - ti;                                      // 牌序:照主人的左到右
+    return sideFlat(pos, s.bottom - row * s.meldH - a * s.need, s.need, lane ? g.xMeld : g.xHand, y);
+  }
+  // 花:亮開來擺在每個人面前,挨著他的吃碰槓。自己的在手牌左前方,從自己這面牌山的左端往左排(離上家的牌遠一點,才不會看錯是誰的)
+  function flowerPose(pos, i, side) {
+    const g = geo, t = g.tt, y = t / 2;
+    if (pos === 0) {
+      const y1 = g.rackTop - (g.rackTop - g.bandTop) * 0.14, sc = scaleAt(zOfY(y1));             // 手牌上緣留一點空
+      const b = g.band(g.bandTop + t * sc, y1), high = y1 - g.bandTop - t * sc;
+      const x0 = (g.left + 12 - cam.cx) / sc, x1 = -(SIDE / 2) * g.wallW - 0.4;                 // 螢幕左邊界、牌山的左端
+      const w = Math.min(1.12, high / (1.06 * scaleAt(b.z)), (x1 - x0) / side.f);
+      return { x: x1 - (i + 0.5) * w, y, z: b.z, yaw: 0, tilt: 0, w: w * 0.98, l: b.l, t };
+    }
+    if (pos === 2) {
+      const r = topRow(side);
+      return { x: r.flowerX + (i + 0.5) * r.mw * r.k, y: y + 0.52, z: g.topHandZ + 0.2, yaw: 0, tilt: 38, w: r.mw * r.k * 0.98, l: 1.5 * r.k + 0.1, t };
+    }
+    const s = sideRail(side);
+    return sideFlat(pos, s.flowerY - i * s.need, s.need, g.xMeld, y);
+  }
+  // 自己的花在畫面上的右緣(提示文字排在它右邊)
+  function flowersEnd() {
+    const p = flowerPose(0, 0, { f: 1 });
+    return project(p.x + p.w / 2, 0, p.z + p.l / 2)[0];
   }
   function riverPose(pos, i, count) {
     const g = geo, t = g.tt, y = t / 2;
@@ -711,7 +743,7 @@
     const x = g.xRiver - g.sideL * (cols - 1 - col + 0.5) - 0.02;            // 第 0 行靠桌心
     return { x: (pos === 1 ? 1 : -1) * x, y, z: cell.z, yaw: pos * 90, tilt: 0, w: cell.l * 0.98, l: g.sideL * 0.98, t };
   }
-  // 畫面上某個 DOM 元素(自己的手牌、名牌)的位置 → 一張立牌的姿勢
+  // 畫面上某個 DOM 元素(自己的手牌)的位置 → 一張立牌的姿勢
   function screenPose(rect, tilt, yaw) {
     const cx = rect.left + rect.width / 2, bottom = rect.top + rect.height;
     const p = unproject(cx, bottom, 0), s = scaleAt(p[2]);
@@ -754,15 +786,16 @@
     }
     for (let p = 0; p < 4; p++) {
       const pos = (p - my + 4) & 3, pl = v.players[p];
-      const melds = pl.melds || [], n = pl.handCount || 0, drawn = n % 3 === 2;
+      const melds = pl.melds || [], flowers = pl.flowers || [], n = pl.handCount || 0;
+      const side = { n, drawn: n % 3 === 2, m: melds.length, f: flowers.length };
       const shown = v.reveal && v.reveal[p];
-      if (pos !== 0 && shown) {                      // 攤牌:吃碰槓、手牌、胡的那張
+      if (pos !== 0 && shown) {                      // 攤牌:吃碰槓、手牌、胡的那張,最後是花
         const hand = shown.hand || [];
         const total = melds.length * 3 + hand.length + (shown.win ? 1 : 0);
+        const gapF = pos === 2 && side.f ? 0.45 : 0, all = total + gapF + side.f;
         let i = 0;
-        const flat = pos === 2 ? 0 : 1;
         // 兩側從近端排起:下家的左手邊在近端,上家的左手邊在遠端
-        const at = (k) => openPose(pos, flat && pos === 3 ? total - 1 - k : k, total);
+        const at = (k) => openPose(pos, pos === 3 ? total - 1 - k : k, all);
         melds.forEach((m, mi) => {
           const list = m.tiles && m.tiles.length ? m.tiles : [null, null, null, null];
           list.forEach((t, ti) => {
@@ -775,17 +808,19 @@
         hand.forEach((t, k) => put('h' + pos + ':' + k, t, at(i + k)));
         i += hand.length;
         if (shown.win) put('h' + pos + ':win', shown.win, at(i), { glow: true });
+        flowers.forEach((t, k) => put('f' + pos + ':' + k, t, openPose(pos, total + gapF + k, all)));
       } else if (pos !== 0) {
-        for (let i = 0; i < n; i++) put('h' + pos + ':' + i, null, handPose(pos, i, n, melds, drawn));
+        for (let i = 0; i < n; i++) put('h' + pos + ':' + i, null, handPose(pos, i, side));
         melds.forEach((m, mi) => {
           const list = m.hidden ? [null, null, null, null] : m.tiles;
           list.forEach((t, ti) => {
-            const top = ti === 3, pose = meldPose(pos, mi, top ? 1 : ti, melds, n, drawn, top);
+            const top = ti === 3, pose = meldPose(pos, mi, top ? 1 : ti, side, top);
             if (m.hidden) pose.tilt = pos === 2 ? 180 + 38 : 180;
             put('m' + pos + ':' + mi + ':' + ti, t, pose);
           });
         });
       }
+      if (!(pos && shown)) flowers.forEach((t, i) => put('f' + pos + ':' + i, t, flowerPose(pos, i, side)));
       const river = pl.discards || [];
       river.forEach((t, i) => {
         const isLast = v.lastDiscard && !v.lastDiscard.robKong && v.lastDiscard.from === p && i === river.length - 1;
@@ -833,19 +868,19 @@
   }
 
   /* 演出前後兩個畫面的差別。回傳各段的時間(毫秒),DOM 的牌照這個時間現身:
-       { act 打牌或吃碰槓落定, draw 摸到的牌到手, flowers:[每張花到名牌的時間], total }
-     rects:{ from 自己打出去那張原本在畫面的位置, drawn 自己摸到的牌, meld 自己新的一組, plate:{方位:花牌要飛去的地方} } */
+       { act 打牌或吃碰槓落定, draw 摸到的牌到手, total }
+     rects:{ from 自己打出去那張原本在畫面的位置, drawn 自己摸到的牌, meld 自己新的一組 } */
   function update(v, rects) {
     rects = rects || {};
     const prev = view;
-    const none = { act: 0, draw: 0, flowers: [], total: 0 };
+    const none = { act: 0, draw: 0, total: 0 };
     if (!prev || !geo || prev.mySeat !== v.mySeat) { show(v); return none; }
     settle();
     const e = changes(prev, v);
     if (!e) { show(v); return none; }
     const old = new Map([...tiles].map(([k, o]) => [k, { pose: o.pose, face: o.face }]));
     const next = layoutView(v), my = v.mySeat || 0, posOf = (p) => (p - my + 4) & 3;
-    const time = { act: 0, draw: 0, flowers: [], total: 0 };
+    const time = { act: 0, draw: 0, total: 0 };
     let t = 0;
     view = v;
     tiles.clear();
@@ -897,25 +932,27 @@
       const slot = pos === 0 ? null : tiles.get('h' + pos + ':' + (pl.handCount - 1));
       const target = pos === 0 ? (rects.drawn ? screenPose(rects.drawn, 90, 0) : null) : slot && slot.pose;
       const gone = pl.handCount % 3 !== 2;           // 花胡:最後一張沒有進手牌
-      let back = prev.wallBack;
+      const had = pl.flowers.length - e.draw.flowers.length;
+      let back = prev.wallBack, landed = 0;
       for (let i = 0; i < count; i++) {
         const key = i === 0 && e.draw.front ? wallKey(v.wallOpen, prev.wallFront) : wallKey(v.wallOpen, tailIndex(back++));
         const src = (old.get(key) || {}).pose || wallPose(my, 0, 0), flower = e.draw.flowers[i];
         if (flower) {
-          const show1 = Object.assign({}, frontOf(pos), {});
+          const show1 = frontOf(pos), place = tiles.get('f' + pos + ':' + (had + i));
+          place.hide = true;                         // 飛的那張到了才現身
           fly(null, src, [
             { to: Object.assign({}, show1, { tilt: 180 }), dur: 210, delay: t, arc: 1 },
             { to: show1, face: flower, dur: 150, arc: 0.7 },
-            { to: rects.plate && rects.plate[pos] ? screenPose(rects.plate[pos], 90, 0) : show1, dur: 230, delay: 170, arc: 0.6 },
+            { to: place.pose, dur: 230, delay: 170, arc: 0.6, done: () => { place.hide = false; } },
           ]);
-          t += 760; time.flowers.push(t); t -= 180;
+          landed = t + 760; t += 580;                // 這張還在飛,下一張就可以拿了
         } else if (target && !gone) {
           if (pos === 0) fly(v.myDrawn || null, src, [{ to: target, dur: 240, delay: t, arc: 1.4 }]);
           else tween(slot, src, { dur: 240, delay: t, arc: 1.4 });
           t += 240;
         }
       }
-      time.draw = t;
+      time.draw = t; t = Math.max(t, landed);
     }
     time.total = Math.max(t, 180);
     kick();
@@ -946,7 +983,7 @@
     show, update, wait, settle, throwDice, project, unproject, screenPose, layoutView,
     get geo() { return geo; }, get cam() { return cam; }, get tiles() { return tiles; }, get view() { return view; },
     get clock() { return clock; }, set speed(v) { speed = v; }, get speed() { return speed; },
-    set, tween, fly, kick, wallPose, handPose, meldPose, riverPose, frontOf, wallKey, tailIndex, EASE,
+    set, tween, fly, kick, wallPose, handPose, meldPose, riverPose, flowerPose, flowersEnd, frontOf, wallKey, tailIndex, EASE,
     set dice(d) { dice = d; kick(); }, get dice() { return dice; },
     redraw() { dirty = true; kick(); },
     _debug: { frame, rebuildCache, changes },

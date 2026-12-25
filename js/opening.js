@@ -96,7 +96,7 @@
     const put = (person, pos) => {
       const p = o.people[person], root = pos ? '#plate' + pos : '#myBar';
       if (pos) V.person(pos, p.bust, 'normal');
-      $(root + ' .name').textContent = p.name; $(root + ' .dealer-tag').textContent = ''; V.setFlowers(pos, []); tag(pos, person);
+      $(root + ' .name').textContent = p.name; $(root + ' .dealer-tag').textContent = ''; tag(pos, person);
     };
     d.at.forEach((person, k) => put(person, posAt(k)));
 
@@ -204,12 +204,18 @@
     const table = (dealer, streak) => { const b = before(dealer, streak); V.drawPlates(b); V.drawBar(b); V.drawPill(b); };
     table(sc.first ? -1 : sc.dealer, sc.first ? 0 : v.streak);         // 起莊之前還沒有莊家
     const hands = [0, 0, 0, 0], total = DEAL_N + (sc.dealer === my && !sc.swap ? 1 : 0), mine = Array(total).fill(null);
+    const shown = [0, 0, 0, 0];                      // 每個方位亮出幾張花了
+    const side = (pos) => ({ n: DEAL_N + (pos === posOf(sc.dealer) && !sc.swap ? 1 : 0), drawn: false, m: 0, f: shown[pos] });
+    const placeOf = (key) => {                       // 手牌、花擺在哪裡
+      const [a, b] = key.split(':');
+      return key[0] === 'h' ? T.handPose(+a[1], +b, side(+a[1])) : key[0] === 'f' ? T.flowerPose(+a[1], +b, side(+a[1])) : null;
+    };
     run.relayout = () => {                           // 轉螢幕:把已經在桌上的牌擺到新位置
       for (const [key, t] of [...T.tiles]) {
         const [a, b] = key.split(':');
         if (key[0] === 'w') t.pose = T.wallPose(my, +a.slice(1), +b);
-        else if (key[0] === 'h') t.pose = T.handPose(+a[1], +b, DEAL_N, [], false);
         else if (key[0] === 't') T.tiles.delete(key);
+        else if (placeOf(key)) { t.pose = placeOf(key); t.hide = false; }
       }
       if (run.redraw) run.redraw();
     };
@@ -239,7 +245,7 @@
           T.fly(code, from, [{ to: T.screenPose(V.slotRect(slot, total), 90, 0), dur: 270, arc: 1.3, delay, done: () => { if (!run) return; mine[slot] = code; V.setDealtHand(mine); } }]);
         } else {
           const t = T.set('h' + pos + ':' + slot, null, from);
-          T.tween(t, from, { to: T.handPose(pos, slot, DEAL_N, [], false), dur: 270, arc: 1.2, delay });
+          T.tween(t, from, { to: T.handPose(pos, slot, side(pos)), dur: 270, arc: 1.2, delay });
         }
       };
       for (const st of steps) {
@@ -255,19 +261,25 @@
       }
       say(sc.swap ? '理牌,準備換三張' : '理牌,莊家先打'); await sleep(420);
 
-      // 補花:花亮出來,從牌尾補
+      // 補花:花亮出來、擺到自己面前的桌上,再從牌尾補
       async function flowerStep(st) {
-        const pos = posOf(st.p), n = st.flowers.length, slots = [];
+        const pos = posOf(st.p), n = st.flowers.length, had = shown[pos], slots = [];
         say([name(st.p)], ' 補花:', [st.flowers.map(MJ.tileName).join('')]);
         if (pos === 0) { V.setDealtHand(mine, true); st.flowers.forEach((f) => { const i = mine.findIndex((t, k) => t === f && !slots.includes(k)); slots.push(i); }); await sleep(420); } else for (let i = 0; i < n; i++) slots.push(hands[st.p] - 1 - i);
-        const plate = $(pos ? '#plate' + pos + ' .flowers' : '#myBar .flowers').getBoundingClientRect(), top = V.box.top;
-        const dest = T.screenPose({ left: plate.right - 12, top: plate.top - top, width: 14, height: 20 }, 90, 0);
+        const from = slots.map((slot) => {
+          if (pos === 0) { mine[slot] = null; return T.screenPose(V.slotRect(slot, total), 90, 0); }
+          const key = 'h' + pos + ':' + slot, t = T.tiles.get(key); T.tiles.delete(key); return t ? t.pose : T.frontOf(pos);
+        });
+        shown[pos] += n;
+        for (const [key, t] of T.tiles) {            // 多了花:同一排的牌讓出位置
+          const to = +key[1] === pos && placeOf(key);
+          if (to && Math.abs(to.x - t.pose.x) > 0.02) T.tween(t, t.pose, { to, dur: 200 });
+        }
         st.flowers.forEach((f, i) => {
-          const show = T.frontOf(pos), side = (i - (n - 1) / 2) * 1.35;
-          show.x += side;
-          let from;
-          if (pos === 0) { from = T.screenPose(V.slotRect(slots[i], total), 90, 0); mine[slots[i]] = null; } else { const t = T.tiles.get('h' + pos + ':' + slots[i]); from = t ? t.pose : show; T.tiles.delete('h' + pos + ':' + slots[i]); }
-          T.fly(f, from, [{ to: show, dur: 260, arc: 0.9, delay: i * 60 }, { to: dest, dur: 240, delay: 330, arc: 0.5, done: () => { players[st.p].flowers.push(f); V.setFlowers(pos, players[st.p].flowers); } }]);
+          const show = T.frontOf(pos), key = 'f' + pos + ':' + (had + i), place = T.set(key, f, placeOf(key), { hide: true });
+          show.x += (i - (n - 1) / 2) * 1.35;
+          if (pos === 0) show.z = T.geo.botRows[0].z;    // 讓開旁白
+          T.fly(f, from[i], [{ to: show, dur: 260, arc: 0.9, delay: i * 60 }, { to: place.pose, dur: 240, delay: 330, arc: 0.5, done: () => { place.hide = false; } }]);
         });
         if (pos === 0) V.setDealtHand(mine);
         fx('flip'); await sleep(620);

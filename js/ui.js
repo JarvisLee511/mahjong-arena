@@ -131,11 +131,9 @@
     const top = box.top;
     const rel = (r) => r && { left: r.left, top: r.top - top, width: r.width, height: r.height };
     const land = nodes.meld && (nodes.meld.querySelector('.on-top') || nodes.meld.children[1]);   // 吃碰來的牌落在中間,槓的落在上面
-    const plate = {};
-    for (const pos of [0, 1, 2, 3]) { const e = pos ? $('#plate' + pos + ' .flowers') : $('#myBar .flowers'); if (e) { const r = e.getBoundingClientRect(); plate[pos] = { left: r.right - 12, top: r.top - top, width: 14, height: 20 }; } }
     const time = T.update(v, {
       from: rel(from), drawn: rel(nodes.drawn && nodes.drawn.getBoundingClientRect()),
-      meld: rel(land && land.getBoundingClientRect()), plate,
+      meld: rel(land && land.getBoundingClientRect()),
     });
     const late = (e, ms) => { if (e && ms > 0) { e.style.setProperty('--late', Math.round(ms / T.speed) + 'ms'); e.classList.add('arrive'); } };
     if (nodes.newDraw) late(nodes.drawn, time.draw - 30);
@@ -178,17 +176,9 @@
       setText(plate, '.name', sp.name);
       setText(plate, '.dealer-tag', dealerTag(v, p));
       setText(plate, '.score', signed(sp.score));
-      drawFlowers(plate.querySelector('.flowers'), sp.flowers || []);
     }
   }
-  const setFlowers = (pos, list) => drawFlowers($(pos ? '#plate' + pos + ' .flowers' : '#myBar .flowers'), list);
   const setText = (root, sel, txt) => { const e = root.querySelector(sel); if (e.textContent !== txt) e.textContent = txt; };
-  function drawFlowers(wrap, list) {
-    const now = [...wrap.children].map((e) => e.dataset.tile).join();
-    if (now === list.join()) return;
-    wrap.replaceChildren(...list.map((f) => tileEl(f, 'mini')));
-    wrap.title = list.length ? '花牌:' + list.map(MJ.tileName).join('') : '';
-  }
 
   // ---------- 自己的手牌 ----------------------------------------
   function handKeys(v) {                             // [{ key, t, drawn }],摸到的牌放最右邊、隔開
@@ -371,13 +361,16 @@
   }
   function drawHint(v) {
     const box2 = $('#hint'); box2.replaceChildren();
-    const me = v.players[v.mySeat], label = (t, cls) => box2.appendChild(el('span', 'hint-label' + (cls ? ' ' + cls : ''), t));
+    const me = v.players[v.mySeat];
+    box2.style.marginLeft = (me.flowers || []).length && T.geo ? Math.round(T.flowersEnd() - box.safeL) + 'px' : '';      // 左邊那段桌面擺著自己的花,字排在右邊
+    const label = (t, cls) => box2.appendChild(el('span', 'hint-label' + (cls ? ' ' + cls : ''), t));
     const chips = (list, rest, ready) => {
       const wrap = el('div', 'waits');
       list.forEach((t) => {
-        const left = Math.max(0, 4 - seenCount(v, t)), c = el('div', 'wait' + (left ? '' : ' none')), tai = taiOf(v, rest, t, ready);
-        c.appendChild(tileEl(t, 'mid'));
-        c.appendChild(el('span', 'wait-note', (tai != null ? tai + '台 ' : '') + '剩' + left));
+        const left = Math.max(0, 4 - seenCount(v, t)), c = el('div', 'wait' + (left ? '' : ' none')), tai = taiOf(v, rest, t, ready), note = el('span', 'wait-note');
+        if (tai != null) note.appendChild(el('b', '', tai + '台'));
+        note.appendChild(el('span', '', '剩' + left));
+        c.append(tileEl(t, 'mid'), note);
         wrap.appendChild(c);
       });
       box2.appendChild(wrap);
@@ -414,7 +407,6 @@
     setText(bar, '.wind', windOf(v, v.mySeat));
     setText(bar, '.dealer-tag', dealerTag(v, v.mySeat));
     setText(bar, '.name', me.name); setText(bar, '.score', signed(me.score));
-    drawFlowers(bar.querySelector('.flowers'), me.flowers || []);
     const kind = { tian: '天聽', di: '地聽', ready: '已聽' }[v.locked === true ? 'ready' : v.locked] || '';
     setText(bar, '.state', [kind, v.furiten ? '過水中' : '', v.auto ? '託管中' : ''].filter(Boolean).join(' · '));
     bar.classList.toggle('turn', v.phase === 'act' && v.turn === v.mySeat);
@@ -657,7 +649,7 @@
           ['砌牌', '四家各砌 18 墩、每墩兩張,一共 144 張。'],
           ['開門', '從莊家開始逆時針數點數,數到誰,就從那一家的右手邊往左數同樣的墩數,從下一墩開始拿牌。'],
           ['抓牌', '莊家先拿,逆時針輪流,每次兩墩四張,拿四輪,每家 16 張。莊家再多拿一張,叫門牌。'],
-          ['補花', '從莊家開始,手上的花牌亮出來,從牌尾補同樣張數。補到花就等下一輪再補。之後理牌、莊家先打。'],
+          ['補花', '從莊家開始,手上的花牌亮出來、擺在自己面前的桌上,再從牌尾補同樣張數。補到花就等下一輪再補。之後理牌、莊家先打。'],
         ] : [
           ['台數', '照明星三缺一的十六張台數表,見花見字都算台。另外保留「七搶一」8 台。'],
           ['底和台', '開局前選底和台。每一家要付:底 + 台數 × 每台的點數。自摸三家付,放槍只有放槍的人付。'],
@@ -746,7 +738,7 @@
 
   window.MJView = {
     renderView, refresh, toast, playWinAnim, showResult, hideResult, clearSelection, showBubble, tileEl, dieEl, actionFX, shake, endHand, people: () => { if (cur) drawPlates(cur); },
-    enterTable, leaveTable, reset, layout, ask, showHelp, setSent, setDealtHand, slotRect, person, setFlowers, drawPlates, drawPill, drawBar, prefs, setPref, openingMode, calm, WIND,
+    enterTable, leaveTable, reset, layout, ask, showHelp, setSent, setDealtHand, slotRect, person, drawPlates, drawPill, drawBar, prefs, setPref, openingMode, calm, WIND,
     get box() { return box; }, get view() { return cur; },
   };
 })();

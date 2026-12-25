@@ -57,7 +57,7 @@
 
 /* ---------- 名牌 ---------- */
 .plate {
-  position: absolute; z-index: 6; min-width: calc(88px * var(--u)); max-width: calc(132px * var(--u)); padding: calc(3px * var(--u)) calc(6px * var(--u));
+  position: absolute; z-index: 6; min-width: calc(72px * var(--u)); max-width: calc(132px * var(--u)); padding: calc(3px * var(--u)) calc(6px * var(--u));
   border-radius: calc(7px * var(--u)); border: 1px solid rgba(232, 194, 90, .55);
   background: rgba(30, 12, 9, .82); box-shadow: 0 2px 6px rgba(20, 6, 2, .4);
   display: grid; gap: 1px;
@@ -81,8 +81,6 @@
   font: 800 calc(11px * var(--u)) / 1.3 var(--font); white-space: nowrap;
 }
 .dealer-tag:empty { display: none; }
-.flowers { display: flex; min-height: calc(17px * var(--u)); }
-.tile.mini { width: calc(12px * var(--u)); height: calc(17px * var(--u)); border-radius: 2px; }
 
 /* ---------- 牌 ---------- */
 .tile {
@@ -135,7 +133,7 @@
   position: absolute; z-index: 7; left: 0; right: 0; top: var(--band-top); height: var(--band);
   padding: 0 calc(var(--safe-right) + 8px) 0 calc(var(--safe-left) + 8px);
   display: flex; align-items: center; gap: calc(8px * var(--u));
-  background: linear-gradient(90deg, rgba(28, 9, 7, .72), rgba(28, 9, 7, .34) 40%, rgba(28, 9, 7, .34) 58%, rgba(28, 9, 7, .72));
+  background: linear-gradient(90deg, transparent 34%, rgba(28, 9, 7, .30) 58%, rgba(28, 9, 7, .66));       /* 左邊是桌面(自己的花擺在那裡),不要壓暗 */
 }
 .hint-box { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: calc(6px * var(--u)); overflow: hidden; }
 .hint-label { flex: none; padding: 2px calc(8px * var(--u)); border-radius: 5px; font-weight: 800; white-space: nowrap; background: rgba(20, 6, 4, .74); color: var(--cream); }
@@ -143,8 +141,9 @@
 .hint-label.quiet { font-weight: 600; color: #e6d3b2; }
 .waits { display: flex; gap: calc(4px * var(--u)); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .waits::-webkit-scrollbar { display: none; }
-.wait { flex: none; display: flex; align-items: center; gap: 3px; padding: 1px 5px 1px 1px; border-radius: 5px; background: rgba(20, 6, 4, .74); }
-.wait-note { font-size: calc(11px * var(--u)); font-weight: 700; white-space: nowrap; }
+.wait { flex: none; display: flex; align-items: center; gap: 4px; padding: 1px 6px 1px 1px; border-radius: 5px; background: rgba(20, 6, 4, .74); }
+.wait-note { display: grid; font-size: calc(12px * var(--u)); font-weight: 700; line-height: 1.25; white-space: nowrap; }
+.wait-note b { color: #ffd873; }
 .wait.none { opacity: .55; }
 .clock {
   flex: none; display: grid; place-items: center; width: calc(34px * var(--u)); height: calc(34px * var(--u)); border-radius: 50%;
