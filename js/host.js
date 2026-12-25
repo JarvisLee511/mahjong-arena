@@ -28,6 +28,8 @@
     const later = (fn, ms) => { const id = run; setTimeout(() => { if (id === run && !closed && !held) fn(); }, ms); };
     // 電腦想牌的時間:有快有慢,平均約 1.25 秒(留給報牌語音講完)
     const pace = () => (fast() ? 170 : 950 + Math.random() * 600);
+    let playing = 0;                                 // 桌上這一步要演多久
+    const after = (ms) => (fast() ? ms : Math.max(ms, playing + 300));       // 連摸兩張花演得比較久:演完才出牌
     const send = (i, type, data) => { if (link && people[i].remote && !people[i].ai) link.to(i, type, data); };
     const emit = (e) => { if (!e) return; Effects.play(e, order.indexOf(0)); if (link) link.all('flash', e); };
 
@@ -41,7 +43,7 @@
     }
     const drawMine = (opts) => V.renderView(viewOf(order.indexOf(0)), handlers, opts);
     const resync = (i) => { if (i && G) send(i, G.phase === 'over' ? 'result' : 'view', viewOf(order.indexOf(i))); else if (!i && G) drawMine(); };
-    function push() { drawMine(); for (let i = 1; i < 4; i++) resync(i); save(); }
+    function push() { playing = drawMine() || 0; for (let i = 1; i < 4; i++) resync(i); save(); }
     const save = () => { if (o.save && !closed) o.save(state()); };
     const state = () => ({ people: people.map((q) => Object.assign({}, q)), order, match: M, last, step, game: G && G.exportState() });
 
@@ -82,9 +84,9 @@
       }
       if (G.phase === 'swap') { waitFor(() => { const r = G.swapRound; seats.forEach((s) => { if (G.phase === 'swap' && G.swapRound === r) Match.botSwap(G, s); }); }); return; }
       const seat = G.turn, at = step, play = () => { if (step !== at) return; botAct(seat); step++; advance(); };
-      if (isBot(seat)) { later(play, pace()); return; }
+      if (isBot(seat)) { later(play, after(pace())); return; }
       // 聽牌之後手牌鎖住:摸到不是要的牌就自動打掉
-      if (G.ready[seat] && !G.actActions(seat).some((a) => a.type === 'tsumo')) { later(play, 1000); return; }
+      if (G.ready[seat] && !G.actActions(seat).some((a) => a.type === 'tsumo')) { later(play, after(1000)); return; }
       waitFor(() => botAct(seat));
       if (!timed()) armHurry();
     }

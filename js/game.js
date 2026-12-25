@@ -543,7 +543,7 @@
       const pl = this.players[p];
       this._takeDiscard(from);
       for (const t of seq) if (t !== tile) this._removeFromHand(pl, t, 1);
-      pl.melds.push({ type: 'chow', tiles: seq.slice().sort(), concealed: false, from });
+      pl.melds.push({ type: 'chow', tiles: laidChow(seq, tile), concealed: false, from });
       this.turn = p; this.phase = 'act';
       pl._drawn = null;
       this.mustDiscardAfterClaim = true;
@@ -761,9 +761,14 @@
     if (n + 2 <= 9 && has(n + 1) && has(n + 2)) out.push([tile, s + (n + 1), s + (n + 2)]);
     return out;
   }
+  // 吃來的那張放中間,自己的兩張放兩邊:4、5 吃 3 → 4 3 5
+  function laidChow(seq, tile) {
+    const own = seq.filter((t) => t !== tile);
+    return [own[0], tile, own[1]];
+  }
 
   const API = {
-    Game, sortHand, chowOptions, NEXT, SIDE, RING, MAX_STREAK,
+    Game, sortHand, chowOptions, laidChow, NEXT, SIDE, RING, MAX_STREAK,
     rollDice, diceSum, countSeat, ringStart, openingOf,
     newSeatDraw, seatDrawNext, pickSeatTile, seatsFromDraw,
   };

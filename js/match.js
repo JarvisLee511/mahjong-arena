@@ -63,7 +63,8 @@
 
   // ---------- 給座位 seat 看的畫面資料 --------------------------
   // 別家的手牌只給張數、暗槓不給牌面;people 照座位排:{ name, bust, away }
-  const maskMelds = (melds, hide) => (hide ? melds.map((m) => (m.type === 'kong' && m.subtype === 'an' ? { type: 'kong', subtype: 'an', hidden: true, tiles: [] } : m)) : melds);
+  // 牌河、花、吃碰槓都給副本:畫面靠「上一份」和「這一份」的差別演動畫,共用同一個陣列就看不出差別
+  const maskMelds = (melds, hide) => melds.map((m) => (hide && m.type === 'kong' && m.subtype === 'an' ? { type: 'kong', subtype: 'an', hidden: true, tiles: [] } : Object.assign({}, m, { tiles: m.tiles.slice() })));
   function view(o) {
     const { G, M, cfg, seat, people } = o, s = G.snapshot(), me = G.players[seat], pc = G.pendingClaims, r = G.result;
     const isOver = G.phase === 'over', mine = G.phase === 'act' && G.turn === seat, end = isOver && over(M, cfg), names = people.map((p) => p.name);
@@ -74,7 +75,7 @@
       wall: s.wall, wallLive: s.wallLive, wallOpen: s.wallOpen, wallFront: s.wallFront, wallBack: s.wallBack, dice: s.dice, lastDiscard: s.lastDiscard,
       players: G.players.map((p, i) => ({
         name: names[i], bust: people[i].bust, away: !!people[i].away, score: M.scores[i], handCount: p.hand.length,
-        melds: maskMelds(p.melds, i !== seat && !isOver), flowers: p.flowers, discards: p.discards, declared: !!G.ready[i],
+        melds: maskMelds(p.melds, i !== seat && !isOver), flowers: p.flowers.slice(), discards: p.discards.slice(), declared: !!G.ready[i],
       })),
       myHand: me.hand.slice(), myDrawn: mine ? me._drawn : null,
       myActions: mine ? G.actActions(seat) : null,

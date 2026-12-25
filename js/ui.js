@@ -130,15 +130,17 @@
     if (opts.instant || calm.matches) { T.show(v); return; }
     const top = box.top;
     const rel = (r) => r && { left: r.left, top: r.top - top, width: r.width, height: r.height };
+    const land = nodes.meld && (nodes.meld.querySelector('.on-top') || nodes.meld.children[1]);   // 吃碰來的牌落在中間,槓的落在上面
     const plate = {};
     for (const pos of [0, 1, 2, 3]) { const e = pos ? $('#plate' + pos + ' .flowers') : $('#myBar .flowers'); if (e) { const r = e.getBoundingClientRect(); plate[pos] = { left: r.right - 12, top: r.top - top, width: 14, height: 20 }; } }
     const time = T.update(v, {
       from: rel(from), drawn: rel(nodes.drawn && nodes.drawn.getBoundingClientRect()),
-      meld: rel(nodes.meld && nodes.meld.getBoundingClientRect()), plate,
+      meld: rel(land && land.getBoundingClientRect()), plate,
     });
     const late = (e, ms) => { if (e && ms > 0) { e.style.setProperty('--late', Math.round(ms / T.speed) + 'ms'); e.classList.add('arrive'); } };
     if (nodes.newDraw) late(nodes.drawn, time.draw - 30);
     if (nodes.newMeld) late(nodes.meld, time.act - 60);
+    return time.total / T.speed;                     // 這一步要演多久(毫秒)
   }
   // 尺寸、選牌、設定改變:同一個畫面重畫,不演動畫
   function refresh() { if (cur) { const v = cur; drawPlates(v); drawRack(v, v); drawActs(v); drawHint(v); drawBar(v); drawPill(v); drawClock(v); } }
@@ -334,9 +336,9 @@
     chooser = el('div', 'chooser');
     list.forEach((a) => {
       const b = el('button', 'choice'); b.type = 'button';
-      const tiles = a.type === 'chow' ? a.tiles : [a.tile, a.tile, a.tile, a.tile];
-      b.setAttribute('aria-label', (a.type === 'chow' ? '吃 ' : '槓 ') + tiles.map(MJ.tileName).join(' '));
-      tiles.forEach((t) => b.appendChild(tileEl(t, a.type === 'chow' && t === cur.claimTile ? 'mid claimed' : 'mid')));
+      const eat = a.type === 'chow', tiles = eat ? window.MJGame.laidChow(a.tiles, cur.claimTile) : [a.tile, a.tile, a.tile, a.tile];
+      b.setAttribute('aria-label', (eat ? '吃 ' : '槓 ') + (eat ? a.tiles : tiles).map(MJ.tileName).join(' '));
+      tiles.forEach((t) => b.appendChild(tileEl(t, eat && t === cur.claimTile ? 'mid claimed' : 'mid')));
       b.addEventListener('click', () => { closeChooser(); send(kind, a); });
       chooser.appendChild(b);
     });

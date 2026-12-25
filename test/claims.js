@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 
 const MJ = require('../js/engine.js');
 const { Game, rollDice, diceSum, countSeat, newSeatDraw, pickSeatTile, seatsFromDraw } = require('../js/game.js');
+const Match = require('../js/match.js');
 
 function tiles(value) {
   return value.trim() ? value.trim().split(/\s+/) : [];
@@ -160,6 +161,42 @@ test('forged claims are rejected and an exact chow is accepted', () => {
   assert.equal(game.phase, 'act');
   assert.equal(game.turn, 2);
   assertInventory(game, 'accepted chow');
+});
+
+test('the tile taken by a chow lies in the middle, own tiles on both sides', () => {
+  const cases = { 'm3 m4 m5': 'm4 m3 m5', 'm2 m3 m4': 'm2 m3 m4', 'm1 m2 m3': 'm1 m3 m2' };
+  for (const [option, laid] of Object.entries(cases)) {
+    const game = rigGame({
+      hands: { 2: tiles('m1 m2 m4 m5 p1 p2 p4 p5 p7 p8 s1 s2 s4 s5 z1 z2') },
+      discards: { 1: ['m3'] },
+    });
+    openDiscardClaim(game, 1, 'm3');
+    game.declareClaim(2, { type: 'chow', tiles: tiles(option) });
+    assert.deepEqual(game.players[2].melds[0].tiles, tiles(laid));
+    assertInventory(game, 'chow laid down');
+  }
+  const score = (laid) => MJ.scoreWin(tiles('m1 m2 m3 m7 m8 m9 p1 p2 p3 p5 p5 s7 s8 s9'), {
+    seatIndex: 1, dealerIndex: 0, loserIndex: 2, flowers: [], winTile: 's9',
+    exposedMelds: [{ type: 'chow', tiles: tiles(laid), concealed: false }],
+  });
+  assert.ok(score('m3 m4 m5').tai >= 0);
+  assert.deepEqual(score('m4 m3 m5'), score('m3 m4 m5'));
+});
+
+test('a picture of the table does not change when the game goes on', () => {
+  const people = [0, 1, 2, 3].map((i) => ({ name: 'P' + i, bust: i }));
+  const game = rigGame({
+    hands: { 2: tiles('m3 m4 p1 p2 p4 p5 p7 p8 s1 s2 s4 s5 s7 s8 z1 z2') },
+    melds: { 0: [{ type: 'pung', tiles: tiles('z5 z5 z5'), concealed: false, from: 1 }] },
+    discards: { 1: ['m5'] }, flowers: { 3: ['f1'] },
+  });
+  openDiscardClaim(game, 1, 'm5');
+  const picture = Match.view({ G: game, M: Match.create(0, 0), cfg: { len: 'round', stake: '30/10' }, seat: 2, people });
+  const before = JSON.stringify(picture);
+  game.declareClaim(2, { type: 'chow', tiles: ['m3', 'm4', 'm5'] });
+  game.players[3].flowers.push('f2');
+  Object.assign(game.players[0].melds[0], { type: 'kong', subtype: 'add' }).tiles.push('z5');
+  assert.equal(JSON.stringify(picture), before);
 });
 
 test('pung forces a discard even when the remaining hand can self-win', () => {
