@@ -44,7 +44,7 @@
     return { delta, wasDealer, kept };
   }
 
-  const ranking = (state, names) => names.map((name, p) => ({ name, score: state.scores[p] })).sort((a, b) => b.score - a.score);
+  const ranking = (state, names) => nicknames(state.stats, state.scores, names).map((q, p) => ({ name: q.name, tag: q.tag, score: state.scores[p] })).sort((a, b) => b.score - a.score);
   function progress(state, cfg) {
     const WIND = { z1: '東', z2: '南', z3: '西', z4: '北' }, n = target(cfg);
     return (cfg.len === 'game' ? '一將' : '一圈') + ' · ' + WIND[state.roundWind] + '風圈 · 換過 ' + Math.min(state.dealerPasses, n) + '/' + n + ' 莊';

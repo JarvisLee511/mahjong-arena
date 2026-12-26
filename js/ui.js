@@ -502,16 +502,18 @@
   function showResult(v, onAgain, canAgain, opts) {
     const animate = !(opts && opts.noAnim) && !calm.matches;
     const r = v.result, card = $('#resultCard'); card.replaceChildren();
-    const main = el('div', 'rs-main'), side = el('div', 'rs-side');
+    const many = r.type === 'win' && r.winners.length > 1;
+    const main = el('div', 'rs-main' + (many ? ' many' : '')), side = el('div', 'rs-side');
     if (r.type === 'draw') {
       main.append(el('h2', 'rs-title', '流局'), el('p', 'rs-line', '牌摸到只剩留底的張數,沒有人胡。莊家連莊。'));
     } else {
-      const title = el('h2', 'rs-title', r.winners.length > 1 ? '一炮多響' : r.selfDraw ? '自摸' : '胡牌');
+      const title = el('h2', 'rs-title', many ? (r.winners.length > 2 ? '一炮三響' : '一炮雙響') : r.selfDraw ? '自摸' : '胡牌');
+      if (many) title.appendChild(el('span', 'rs-from', v.players[r.loser].name + ' 放槍'));      // 每一家胡的都是同一個人,說一次就好
       if (r.times > 1) title.appendChild(el('span', 'rs-times', '豹子:輸贏 ×' + r.times));
       main.appendChild(title);
       r.winners.forEach((w, wi) => {
         const row = el('div', 'rs-win'), head = el('p', 'rs-line'), n = el('b', 'rs-tai', animate ? '0' : String(w.tai));
-        head.append(el('strong', '', v.players[w.player].name), document.createTextNode(r.selfDraw || r.loser == null ? '' : ' 胡 ' + v.players[r.loser].name + ' 的牌'), document.createTextNode(' · '), n, document.createTextNode(' 台'));
+        head.append(el('strong', '', v.players[w.player].name), document.createTextNode(many || r.selfDraw || r.loser == null ? '' : ' 胡 ' + v.players[r.loser].name + ' 的牌'), document.createTextNode(' · '), n, document.createTextNode(' 台'));
         if (w.dealerExtra) head.appendChild(el('small', '', '(莊家另加 ' + w.dealerExtra.tai + ' 台)'));
         row.appendChild(head);
         const pl = v.review && v.review[w.player];
@@ -539,7 +541,7 @@
       tr.append(nm, el('td', d > 0 ? 'plus' : d < 0 ? 'minus' : '', signed(d)), el('td', '', signed(pl.score))); tb.appendChild(tr);
     });
     side.appendChild(tb);
-    if (v.progress) side.appendChild(el('p', 'rs-note', v.progress));
+    if (v.progress && !v.roundOver) side.appendChild(el('p', 'rs-note', v.progress));
     if (v.roundOver && v.ranking) {
       side.appendChild(el('h3', 'rs-sub', '整場結束'));
       const ol = el('ol', 'rs-rank');
@@ -558,6 +560,14 @@
     else foot.appendChild(el('span', 'rs-wait', '等房主開始下一局…'));
     card.append(main, side, foot);
     $('#result').classList.add('on');
+    hintMore(main); hintMore(side);
+  }
+  // 手機看不到捲軸:下面還有東西就讓那一邊淡掉,才知道可以往下滑
+  function hintMore(col) {
+    const look = () => col.classList.toggle('more', col.scrollHeight - col.clientHeight - col.scrollTop > 4);
+    col.addEventListener('scroll', look, { passive: true });
+    if (window.ResizeObserver) { const ro = new ResizeObserver(look); ro.observe(col); for (const c of col.children) ro.observe(c); }
+    look();
   }
   function handStrip(pl, r, v, p) {
     const wrap = el('div', 'rs-hand'), hand = pl.hand.slice();
@@ -567,6 +577,8 @@
     const g = el('span', 'rs-group'); hand.forEach((t) => g.appendChild(tileEl(t, 'mid'))); wrap.appendChild(g);
     if (win) { const w = el('span', 'rs-group'); w.appendChild(tileEl(win, 'mid won')); wrap.appendChild(w); }
     if ((pl.flowers || []).length) { const f = el('span', 'rs-group flowers-group'); pl.flowers.forEach((t) => f.appendChild(tileEl(t, 'mid'))); wrap.appendChild(f); }
+    const all = wrap.querySelectorAll('.tile').length, fl = (pl.flowers || []).length;
+    wrap.style.setProperty('--n', all - fl + fl * 0.76); wrap.style.setProperty('--g', wrap.children.length - 1);       // 一共幾張寬、幾個間隔
     return wrap;
   }
   function peek(v, onAgain, canAgain) {              // 暫時收起結算,看四家攤開的牌

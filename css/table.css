@@ -284,9 +284,9 @@
 .coin { position: absolute; top: 0; width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 34% 30%, #fff4c0, #e7b93e 48%, #a4701a); box-shadow: inset 0 0 0 2px rgba(120, 74, 10, .55); }
 
 /* ---------- 結算 ---------- */
-#result {
-  position: fixed; inset: 0; z-index: 200; display: none; place-items: center;
-  padding: max(6px, env(safe-area-inset-top)) calc(var(--safe-right) + 8px) max(6px, var(--safe-bottom)) calc(var(--safe-left) + 8px); background: rgba(24, 6, 4, .66);
+#result {                                                    /* 高度跟牌桌一樣=看得到的範圍;列高要鎖住,卡片才不會往下撐,把按鈕擠出螢幕 */
+  position: fixed; left: 0; right: 0; top: var(--app-top, 0px); height: var(--app-h, 100dvh); z-index: 200; display: none; grid-template-rows: minmax(0, 1fr); place-items: center;
+  padding: max(6px, env(safe-area-inset-top)) calc(var(--safe-right) + 8px) max(6px, var(--safe-bottom) - 8px) calc(var(--safe-left) + 8px); background: rgba(24, 6, 4, .66);      /* 卡片自己有 8px 內距,按鈕不會壓到 iPhone 底下那條橫線 */
 }
 #result.on { display: grid; }
 .result-card {
@@ -295,6 +295,8 @@
   box-shadow: 0 16px 50px rgba(16, 4, 2, .7); font-size: calc(14px * var(--big));
 }
 .rs-main, .rs-side { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.rs-main { container-type: inline-size; padding-bottom: 3px; }      /* 留一點給最後一排牌的影子 */
+.rs-main.more, .rs-side.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 30px), rgba(0, 0, 0, .12)); mask-image: linear-gradient(#000 calc(100% - 30px), rgba(0, 0, 0, .12)); }      /* 下面還有:邊緣淡掉 */
 .rs-side { border-left: 1px solid rgba(232, 194, 90, .3); padding-left: 14px; }
 .rs-title { font: 700 clamp(26px, 8.4vmin, 60px) / 1.1 var(--brush); color: #ffd873; }
 .rs-times { display: inline-block; margin-left: .7em; padding: .15em .7em; border-radius: 6px; background: #b3211a; color: #fff4d8; font: 800 max(15px, .36em) / 1.4 var(--font); vertical-align: .35em; white-space: nowrap; }
@@ -312,10 +314,27 @@
 .rs-list li { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dotted rgba(232, 194, 90, .38); font-weight: 700; }
 .rs-list b { color: #ffd873; }
 .rs-list .call { animation: call .28s ease-out both; }
+/* 一炮多響:每一家兩行(名字、台數、台型一行,牌一行),三家才排得進手機 */
+.rs-from { margin-left: .8em; font: 700 max(14px, .42em) / 1.4 var(--font); color: #ff9c86; vertical-align: .2em; white-space: nowrap; }
+.many .rs-title { font-size: clamp(22px, 6.8vmin, 52px); }
+.many .rs-title .rs-times { margin-left: 10px; }
+.many .rs-win { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; }
+.many .rs-win + .rs-win { margin-top: 6px; padding-top: 5px; }
+.many .rs-line { margin: 0; line-height: 1.15; }
+.many .rs-tai { font-size: clamp(20px, 5.8vmin, 42px); }
+.many .rs-list { order: 1; flex: 1 1 auto; min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; gap: 0 12px; }      /* 名字旁邊放不下就整排換到下一行 */
+.many .rs-list li { gap: 4px; padding: 0; border: 0; }
+.many .rs-hand { order: 2; flex: 0 0 100%; margin: 3px 0 0; }
+@supports (width: 1cqw) {                                    /* 一副牌(--n 張寬、--g 個間隔)剛好排成一行 */
+  .many .rs-hand { --w: min(clamp(17px, 2.75vw, 36px), max(15px, (100cqw - 2px - var(--g) * 7px) / var(--n))); }
+  .many .rs-hand .tile.mid { width: var(--w); height: calc(var(--w) * 1.42); }
+  .many .rs-hand .flowers-group .tile.mid { width: calc(var(--w) * .76); height: calc(var(--w) * 1.08); }
+}
 @keyframes call { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 .rs-score { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .rs-score th { font-size: .86em; font-weight: 600; color: #e6d3b2; text-align: right; }
 .rs-score td { padding: 3px 0; text-align: right; font-weight: 800; }
+.rs-score td + td, .rs-score th + th { padding-left: 8px; }
 .rs-name { text-align: left !important; }
 .rs-name .dealer-tag { margin-left: 5px; }
 .rs-score .me td { color: #ffe9b4; }
@@ -387,8 +406,9 @@
 @keyframes come { from { transform: translateY(70%); opacity: 0; } to { transform: none; opacity: 1; } }
 
 @media (orientation: portrait) and (max-width: 700px) { html.game-scene #rotate { display: flex; } }
+@media (max-height: 400px) { .result-card { padding: 8px 14px; gap: 6px 14px; } }
 @media (max-height: 340px) {
-  .result-card { padding: 7px 12px; gap: 5px 12px; }
+  .result-card { padding: 8px 12px; gap: 5px 12px; }
   .rs-foot .btn { min-height: 34px; }
 }
 @media (prefers-reduced-motion: reduce) {

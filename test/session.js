@@ -10,6 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const MJ = require('../js/engine.js');
 const { Game } = require('../js/game.js');
+const Match = require('../js/match.js');
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '../js/session.js'), 'utf8');
 const MIN = 60 * 1000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -63,6 +64,13 @@ test('a kong that is waiting to be robbed still points at the triplet on the tab
   const copy = copyOf(g);
   assert.strictEqual(copy.pendingAddKong.meld, copy.players[0].melds[0]);
   same(copy, g);
+});
+
+test('the final ranking carries every nickname, also when two players have the same name', () => {
+  const m = Match.create(0); m.scores = [-300, 120, 480, -300]; m.stats[0].dealIn = 3; m.stats[1].tsumo = 2;
+  assert.deepEqual(plain(Match.ranking(m, ['甲', '乙', '甲', '丁'])), [
+    { name: '甲', tag: '好野人', score: 480 }, { name: '乙', tag: '自摸機器', score: 120 }, { name: '甲', tag: '放槍大戶', score: -300 }, { name: '丁', tag: '穩健派', score: -300 },
+  ]);
 });
 
 test('a finished hand stays finished and is not paid twice', () => {
