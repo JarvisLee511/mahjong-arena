@@ -70,6 +70,34 @@ test('小三元 4 and 大三元 8 replace the single triplets', () => {
   expectTai(score('m1 m2 m3 p2 p3 p4 s4 s5 s6 z7 z7', 's5', { exposedMelds: [pung('z5'), pung('z6')] }), { 小三元: 4, 獨聽: 1 });
   expectTai(score('m1 m2 m3 p2 p3 p4 s5 s5', 's5', { exposedMelds: [pung('z5'), pung('z6'), pung('z7')] }), { 大三元: 8, 獨聽: 1 });
 });
+const ROUND = { z5: '中圈', z6: '發圈', z7: '白圈' };
+test('中 in 中圈, 發 in 發圈, 白 in 白圈: 1 more, as a triplet or a kong, open or concealed', () => {
+  const runs = 'm1 m2 m3 m4 m5 m6 p2 p3 p4 ';
+  for (const [t, name] of Object.entries(ROUND)) {
+    const own = { [`三元牌(${name[0]})`]: 1, [name]: 1 }, at = (...melds) => ({ roundWind: t, exposedMelds: melds });
+    expectTai(score(runs + 's5 s5', 's5', at(pung(t), chow('s7 s8 s9'))), { ...own, 獨聽: 1 });
+    expectTai(score(runs + 's5 s5', 's5', at(kong(t, 'big'), chow('s7 s8 s9'))), { ...own, 獨聽: 1, 槓牌: 1 });
+    expectTai(score(runs + 's5 s5', 's5', at(kong(t, 'add'), chow('s7 s8 s9'))), { ...own, 獨聽: 1, 槓牌: 1 });
+    expectTai(score(runs + 's5 s5', 's5', at(kong(t, 'an'), chow('s7 s8 s9'))), { ...own, 獨聽: 1, 暗槓: 2 });
+    expectTai(score(runs + `${t} ${t} ${t} s5 s5`, 's5', at(chow('s7 s8 s9'))), { ...own, 獨聽: 1 });         // 手裡的暗刻
+    expectTai(score(runs + `${t} ${t} ${t} s5 s5`, t, at(chow('s7 s8 s9'))), own);                         // 胡別人打的那一張
+    expectTai(score(runs + `${t} ${t} ${t} s5 s5`, t, { ...at(chow('s7 s8 s9')), selfDraw: true }), { ...own, 自摸: 1 });
+    expectTai(score(runs + `s4 s5 s6 ${t} ${t}`, 's5', at(chow('s7 s8 s9'))), { 獨聽: 1 });                  // 只是眼睛
+  }
+});
+test('a dragon in any other round is 1 as always, and a wind in its own round gets nothing extra', () => {
+  const hand = 'm1 m2 m3 m4 m5 m6 p2 p3 p4 s5 s5';
+  for (const roundWind of [undefined, null, ...MJ.HONORS]) for (const t of MJ.HONORS) {
+    const kind = MJ.DRAGON_NAMES[t] ? `三元牌(${MJ.DRAGON_NAMES[t]})` : `風牌(${MJ.WIND_NAMES[t]})`;
+    expectTai(score(hand, 's5', { roundWind, exposedMelds: [pung(t), chow('s7 s8 s9')] }), { [kind]: 1, 獨聽: 1, ...(ROUND[t] && t === roundWind ? { [ROUND[t]]: 1 } : {}) });
+  }
+});
+test('小三元 and 大三元 keep the extra one of the round, unless that dragon is only the pair', () => {
+  for (const [t, name] of Object.entries(ROUND)) {
+    expectTai(score('m1 m2 m3 p2 p3 p4 s5 s5', 's5', { roundWind: t, exposedMelds: [pung('z5'), pung('z6'), pung('z7')] }), { 大三元: 8, [name]: 1, 獨聽: 1 });
+    expectTai(score('m1 m2 m3 p2 p3 p4 s4 s5 s6 z7 z7', 's5', { roundWind: t, exposedMelds: [pung('z5'), pung('z6')] }), { 小三元: 4, 獨聽: 1, ...(t === 'z7' ? {} : { [name]: 1 }) });
+  }
+});
 test('小四喜 8 and 大四喜 16 replace the single triplets', () => {
   expectTai(score('m1 m2 m3 p2 p3 p4 z4 z4', 'm2', { exposedMelds: [pung('z1'), pung('z2'), pung('z3')] }), { 小四喜: 8, 獨聽: 1 });
   expectTai(score('m1 m2 m3 p5 p5', 'm2', { exposedMelds: [pung('z1'), pung('z2'), pung('z3'), pung('z4')] }), { 大四喜: 16, 獨聽: 1 });
@@ -256,6 +284,11 @@ test('哩咕哩咕 8: no 門清 on top, but 獨聽, 自摸, the honor triplet an
   expectTai(score('p1 p1 p3 p3 p4 p4 p5 p5 p6 p6 p7 p7 p8 p8 p8 p9 p9', 'p8', LIGU), { 清一色: 8, 哩咕哩咕: 8, 無字無花: 2 });
   expectTai(score('z1 z1 z1 z1 z2 z2 z3 z3 z4 z4 z5 z5 z6 z6 z7 z7 z7', 'z7', LIGU), { '三元牌(白)': 1, 清一色: 8, 哩咕哩咕: 8 });
 });
+test('哩咕哩咕 in 中圈: the triplet of 中 is 1 more, four 中 as two pairs are not', () => {
+  const at = { ...LIGU, roundWind: 'z5' };
+  expectTai(score('p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 p9 p9 z2 z2 z5 z5 z5', 'z5', at), { '三元牌(中)': 1, 中圈: 1, 混一色: 4, 哩咕哩咕: 8 });
+  expectTai(score('p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 z5 z5 z5 z5 z2 z2 z2', 'z2', at), { 混一色: 4, 哩咕哩咕: 8, '風牌(南)': 1 });
+});
 test('哩咕哩咕 needs the whole hand concealed, seven pairs and exactly one triplet', () => {
   assert.equal(MJ.canWin(T('p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 p9 p9 z2 z2'), 1, true), false);            // 碰過或暗槓過
   assert.equal(MJ.canWin(T('p1 p1 p3 p3 p4 p4 p6 p6 p7 p7 p9 p9 z2 z2 z5 z5 z6'), 0, true), false);    // 八對加一張孤單的
@@ -316,7 +349,7 @@ test('TAI_TABLE: every line has a name, a number and a note; every scored name i
   // random winning hands: names and values must agree with the table, money must add up to zero
   const rng = MJ.makeRng(2024), pick = (n) => Math.floor(rng() * n);
   const all = [...'mps'].flatMap((s) => [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => s + n)).concat(MJ.HONORS);
-  let hands = 0;
+  let hands = 0, extra = 0;
   while (hands < 4000) {
     const left = {}; all.forEach((t) => { left[t] = 4; });
     const take = (list) => { const c = {}; list.forEach((t) => { c[t] = (c[t] || 0) + 1; }); if (Object.keys(c).some((t) => c[t] > left[t])) return false; list.forEach((t) => left[t]--); return true; };
@@ -337,23 +370,27 @@ test('TAI_TABLE: every line has a name, a number and a note; every scored name i
     });
     const selfDraw = rng() < 0.4, seatIndex = pick(4), dealerIndex = pick(4), streak = pick(3);
     const loserIndex = selfDraw ? null : (seatIndex + 1 + pick(3)) & 3;
+    const roundWind = MJ.HONORS[pick(7)];
     const s = MJ.scoreWin(hand, {
-      seatIndex, dealerIndex, streak, loserIndex, selfDraw, winTile: hand[pick(hand.length)], exposedMelds: exposed,
+      seatIndex, dealerIndex, streak, loserIndex, roundWind, selfDraw, winTile: hand[pick(hand.length)], exposedMelds: exposed,
       flowers: MJ.FLOWERS.filter(() => rng() < 0.3), ready: [null, null, 'ready', 'di'][pick(4)],
       house: { dice: hands % 2 === 0, migi: hands % 3 === 0, ligu: hands % 5 === 0 }, dice: [1 + pick(6), 1 + pick(6), 1 + pick(6)],
     });
     hands++;
     for (const b of s.breakdown) {
       const m = /^(.*?)(?:\((.)\)|x(\d))?$/.exec(b.name), n = +(m[3] || 1);
-      const name = m[1].replace(/^連(\d+)拉\1$/, '連N拉N'), times = name === '連N拉N' ? streak : n;
+      const name = m[1].replace(/^連(\d+)拉\1$/, '連N拉N').replace(/^[中發白]圈$/, '中發白圈'), times = name === '連N拉N' ? streak : n;
       assert.ok(table.has(name), 'not in the table: ' + b.name);
       assert.equal(b.tai, table.get(name) * times, b.name);
     }
     assert.equal(s.tai, s.breakdown.reduce((a, b) => a + b.tai, 0));
+    const own = ROUND[roundWind] && melds.some((list) => list[0] === roundWind) ? [ROUND[roundWind]] : [];
+    assert.deepEqual(s.breakdown.map((b) => b.name).filter((name) => Object.values(ROUND).includes(name)), own); extra += own.length;
     const p = pay({ type: 'win', selfDraw, winners: [{ player: seatIndex, ...s }], loser: loserIndex }, dealerIndex);
     assert.equal(p.delta.reduce((a, n) => a + n, 0), 0);
     assert.equal(p.lines.length, selfDraw ? 3 : 1);
   }
+  assert.ok(extra > 50, 'too few hands with the dragon of the round: ' + extra);
 });
 
 let failures = 0;

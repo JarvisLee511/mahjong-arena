@@ -237,7 +237,7 @@
     { id: 'leopard', name: '豹子', note: '開門的三顆骰子擲出一樣的點數,這一局輸贏乘 3,底和台一起乘。' },
     { id: 'dice', name: '骰規', note: '開門擲出全紅(都是 1 或 4)加 1 台,順子(像 2、3、4)加 2 台,誰胡都加。' },
     { id: 'ligu', name: '哩咕哩咕', note: '七個對子加一組刻子也能胡,8 台。不能吃碰槓,四張一樣可以當兩對。' },
-    { id: 'migi', name: '咪幾', note: '天聽和地聽合稱咪幾,都算 8 台。不開就是天聽 8 台、地聽 4 台。' },
+    { id: 'migi', name: '咪幾', note: '兩圈內(桌上八張以內)四家都沒吃碰就聽牌,8 台。不開是天聽 8、地聽 4 台。' },
   ];
   // 存檔、連線送來的資料:只認得這四個開關
   function houseOf(x) {
@@ -265,7 +265,7 @@
   //    dealerExtra       閒家自摸時莊家要多付的 { tai, breakdown },其他情況是 null。
   //
   //  ctx: {
-  //    seatIndex, dealerIndex, streak(連莊數),
+  //    seatIndex, dealerIndex, streak(連莊數), roundWind(現在是哪一圈,只有中、發、白圈會影響台數),
   //    loserIndex(放槍的人;自摸時 null),
   //    selfDraw, winTile, flowers:[tiles], exposedMelds:[{type,subtype,tiles,concealed}],
   //    isFirstDraw(配牌後第一次摸牌 → 天胡 / 地胡),
@@ -281,6 +281,7 @@
     { name: '莊家', tai: 1, note: '莊家胡牌,或胡的是莊家的牌。閒家自摸時只有莊家那一份多付。' },
     { name: '連N拉N', tai: 2, note: '每連莊一次加 2 台,和莊家同時算:連1拉1 共 3 台、連2拉2 共 5 台,最多算到連10拉10。' },
     { name: '三元牌', tai: 1, note: '中、發、白的刻子,一組 1 台。' },
+    { name: '中發白圈', tai: 1, note: '打中圈的時候有中的刻子或槓,多 1 台。發圈的發、白圈的白也一樣,大三元、小三元照加。' },
     { name: '三暗刻', tai: 2, note: '三副自己摸到的刻子。胡別人打的牌湊成的那一副不算。' },
     { name: '四暗刻', tai: 5, note: '四副自己摸到的刻子。' },
     { name: '五暗刻', tai: 8, note: '五副自己摸到的刻子。' },
@@ -315,7 +316,7 @@
     { name: '暗槓', tai: 2, note: '暗槓一組 2 台,不再算槓牌。' },
     { name: '七搶一', tai: 8, note: '本桌規則:手上有七張花,別人摸到第八張時直接胡他。' },
     { name: '哩咕哩咕', tai: 8, house: 'ligu', note: '七個對子加一組刻子,沒有吃碰槓,四張一樣可以當兩對。門清不另外算,自摸、獨聽、字牌刻子、混一色照加。' },
-    { name: '咪幾', tai: 8, house: 'migi', note: '莊家打出第一張牌就宣告聽牌,或是桌上打出八張以內、還沒有人吃碰明槓時宣告聽牌。取代天聽和地聽,過水就失效。' },
+    { name: '咪幾', tai: 8, house: 'migi', note: '兩圈內(桌上打出八張以內)、四家都還沒有吃、碰、明槓,就宣告聽牌。取代天聽和地聽,過水就失效。' },
     { name: '骰子全紅', tai: 1, house: 'dice', note: '開門的三顆骰子都是 1 或 4。' },
     { name: '骰子順子', tai: 2, house: 'dice', note: '開門的三顆骰子連號,像 2、3、4。' },
   ];
@@ -400,6 +401,8 @@
 
     // 以下順序照官方台數表
     if (!bigDragons && !smallDragons) for (const m of dragons) add('三元牌(' + DRAGON_NAMES[m.tiles[0]] + ')', 1);
+    // 中圈的中、發圈的發、白圈的白多 1 台(只當眼睛不算)。東南西北圈沒有這一條
+    if (dragons.some((m) => m.tiles[0] === ctx.roundWind)) add(DRAGON_NAMES[ctx.roundWind] + '圈', 1);
     if (ownTriplets === 3) add('三暗刻', 2);
     else if (ownTriplets === 4) add('四暗刻', 5);
     else if (ownTriplets === 5) add('五暗刻', 8);

@@ -14,14 +14,14 @@
   const LENGTHS = {
     round: { passes: 4, name: '一圈', note: '每個人做一次莊,最少打 4 局。' },
     game: { passes: 16, name: '一雀', note: '東、南、西、北四圈,最少打 16 局。' },
-    dragon: { passes: 28, name: '一雀加中發白圈', note: '北風圈打完,接著打中圈、發圈、白圈,一共七圈,最少打 28 局。' },
+    dragon: { passes: 28, name: '一雀加中發白圈', note: '北風圈打完接著打中圈、發圈、白圈,最少打 28 局。中圈的中、發圈的發、白圈的白多算 1 台。' },
   };
   const lengthOf = (cfg) => LENGTHS[cfg.len] || LENGTHS.round, target = (cfg) => lengthOf(cfg).passes;
   const stake = (cfg) => {
     const [base, per] = String(cfg.stake || '30/10').split('/').map(Number);
     return { base: base || 30, per: per || 10 };
   };
-  // 現在是哪一圈,用那張字牌當代號。中、發、白圈是加打的,算台跟前面四圈一樣
+  // 現在是哪一圈,用那張字牌當代號。中、發、白圈是加打的,那一圈的字牌多 1 台(engine.js)
   const ROUNDS = { z1: '東風圈', z2: '南風圈', z3: '西風圈', z4: '北風圈', z5: '中圈', z6: '發圈', z7: '白圈' };
   const windAt = (passes) => Object.keys(ROUNDS)[Math.min(6, Math.floor(passes / 4))];          // 換過幾次莊 → 哪一圈
 

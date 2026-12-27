@@ -78,11 +78,19 @@ test('存檔再讀回來:不管打到哪一圈,接下去都一樣', () => {
   assert.equal(Match.lengthOf({}).name, '一圈'); assert.equal(Match.lengthOf({ len: '沒看過' }).name, '一圈', '看不懂的長度當作一圈');
 });
 
-test('算台不看現在是哪一圈:同一副牌在七圈都是一樣的台數', () => {
-  const T = (s) => s.split(' '), hand = T('m1 m2 m3 m4 m5 m6 p7 p8 p9 z5 z5 z5 z1 z1 z1 s2 s2');
-  const all = Object.keys(Match.ROUNDS).map((roundWind) => MJ.scoreWin(hand, { selfDraw: false, winTile: 's2', seatIndex: 1, dealerIndex: 0, roundWind, flowers: ['f1'] }));
-  all.forEach((s) => assert.deepEqual(plain(s), plain(all[0])));
-  for (const name of ['風牌', '三元牌']) assert.ok(all[0].breakdown.some((b) => b.name.startsWith(name) && b.tai === 1), name + '要算 1 台');
+test('同一副牌在七圈的台數:只有中圈的中、發圈的發、白圈的白多 1 台,其他都一樣', () => {
+  const at = (dragon, roundWind) => plain(MJ.scoreWin(['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'p7', 'p8', 'p9', dragon, dragon, dragon, 'z1', 'z1', 'z1', 's2', 's2'],
+    { selfDraw: false, winTile: 's2', seatIndex: 1, dealerIndex: 0, roundWind, flowers: ['f1'] }));
+  for (const dragon of ['z5', 'z6', 'z7']) {
+    const usual = at(dragon, 'z1');
+    for (const name of ['風牌(東)', '三元牌(' + MJ.DRAGON_NAMES[dragon] + ')']) assert.ok(usual.breakdown.some((b) => b.name === name && b.tai === 1), name + '要算 1 台');
+    for (const [round, name] of Object.entries(Match.ROUNDS)) {
+      const s = at(dragon, round);
+      if (round !== dragon) { assert.deepEqual(s, usual, name + '不應該多算'); continue; }
+      assert.equal(s.tai, usual.tai + 1); assert.deepEqual(s.breakdown.filter((b) => b.name === name), [{ name, tai: 1 }]);      // 明細寫的就是這一圈的名字
+      assert.deepEqual(s.breakdown.filter((b) => b.name !== name), usual.breakdown);
+    }
+  }
 });
 
 // 電腦打電腦,真的打完一整場。每一局都看畫面資料寫的是哪一圈、有沒有提早散場

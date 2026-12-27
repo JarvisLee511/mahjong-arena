@@ -64,7 +64,12 @@ function checkEnd(g, tally) {
   for (const w of r.winners) {
     if (!r.flowerWin) {                                         // 八仙過海、七搶一靠花牌胡,不看手牌
       const pl = g.players[w.player];
-      assert(MJ.canWin(r.selfDraw ? pl.hand : pl.hand.concat([r.winTile]), pl.melds.length, g.house.ligu), `seat ${w.player} 胡牌但牌型不成立`);
+      const hand = r.selfDraw ? pl.hand : pl.hand.concat([r.winTile]), own = g.roundWind;
+      assert(MJ.canWin(hand, pl.melds.length, g.house.ligu), `seat ${w.player} 胡牌但牌型不成立`);
+      // 中圈的中、發圈的發、白圈的白:有刻子或槓就多 1 台,沒有就不能多
+      const has = !!MJ.DRAGON_NAMES[own] && (hand.filter((t) => t === own).length === 3 || pl.melds.some((m) => m.tiles[0] === own));
+      const extra = w.breakdown.filter((b) => /^[中發白]圈$/.test(b.name)).map((b) => b.name + b.tai).join();
+      assert(extra === (has ? MJ.DRAGON_NAMES[own] + '圈1' : ''), `${own} 圈多算的台不對:${extra || '沒有'}`);
     }
     assert(w.tai === w.breakdown.reduce((a, b) => a + b.tai, 0), '台數和明細對不起來');
     tally.tai += w.tai; tally.hands++; tally.most = Math.max(tally.most, w.tai);
@@ -128,12 +133,13 @@ function wild(g) {
     g.declareClaim(p, take || { type: 'pass' });
   }
 }
-const names = play('亂打', N, (i) => new Game({ rng, dealerIndex: i & 3, roundWind: MJ.SEAT_WIND[(i >> 2) & 3], streak: i % 5, swapMode: i % 3 === 0 }), wild).names;
+const names = play('亂打', N, (i) => new Game({ rng, dealerIndex: i & 3, roundWind: MJ.HONORS[(i >> 2) % 7], streak: i % 5, swapMode: i % 3 === 0 }), wild).names;
 const known = new Set(MJ.TAI_TABLE.map((row) => row.name));
 Object.keys(names).forEach((name) => {
-  const plain = name.replace(/x\d+$/, '').replace(/^連\d+拉\d+$/, '連N拉N');
+  const plain = name.replace(/x\d+$/, '').replace(/^連\d+拉\d+$/, '連N拉N').replace(/^[中發白]圈$/, '中發白圈');
   assert([...known].some((k) => k === plain || k.includes(plain) || plain.includes(k.replace(/\(.*$/, ''))), `台數表沒有「${name}」`);
 });
+if (N >= 1000) for (const k of ['中圈', '發圈', '白圈']) assert(names[k] > 0, k + '多算的 1 台一次都沒出現');
 console.log('  台型:', Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${v}`).join('  '));
 
 // ---------------------------------------------------------------
@@ -147,7 +153,7 @@ function computer(g) {
 }
 for (const [level, name, share] of [['easy', '菜鳥', 0.2], ['normal', '老手', 0.2], ['hard', '賭神', 0.1]]) {
   play(name, Math.max(3, Math.round(N * share)),
-    (i) => new Game({ rng, dealerIndex: i & 3, roundWind: 'z1', streak: i % 3, aiLevel: level, swapMode: i % 4 === 0 }), computer);
+    (i) => new Game({ rng, dealerIndex: i & 3, roundWind: MJ.HONORS[i % 7], streak: i % 3, aiLevel: level, swapMode: i % 4 === 0 }), computer);
 }
 
 // ---------------------------------------------------------------
@@ -166,7 +172,7 @@ function collect(g) {
   const { options } = g.pendingClaims;
   for (const p of Object.keys(options).map(Number)) if (g.phase === 'claim') g.declareClaim(p, options[p].find((o) => o.type === 'hu') || { type: 'pass' });
 }
-const make = (level) => (i) => new Game({ rng, dealerIndex: i & 3, roundWind: 'z1', streak: i % 3, aiLevel: level, swapMode: i % 4 === 0, house });
+const make = (level) => (i) => new Game({ rng, dealerIndex: i & 3, roundWind: MJ.HONORS[i % 7], streak: i % 3, aiLevel: level, swapMode: i % 4 === 0, house });
 const all = {};
 const add = (t) => { Object.entries(t.names).forEach(([k, n]) => { all[k] = (all[k] || 0) + n; }); all.豹子 = (all.豹子 || 0) + t.leopard; };
 add(play('亂打', Math.round(N / 2), make('normal'), wild));

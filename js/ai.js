@@ -235,6 +235,7 @@
     return {
       c, left, unseen, foes, me, need: 5 - me.melds.length, live: game.liveWallCount(),
       ligu: !me.melds.length && !!(game.house && game.house.ligu),
+      extra: MJ.DRAGON_NAMES[game.roundWind] ? idx(game.roundWind) : -1,       // 中圈的中、發圈的發、白圈的白多 1 台
       dealer: seat === game.dealerIndex ? 1 + 2 * (game.streak || 0) : 0,
     };
   }
@@ -335,12 +336,13 @@
     const two = need === PAIRS;
     let tai = 1 + v.me.flowers.length + v.dealer + (two ? 8 : 0), honors = false;
     for (let t = 27; t < 34; t++) {
-      if (c[t] >= 3) tai += 1;
-      else if (c[t] === 2 && v.left[t] > 0) tai += two ? 0.1 : 0.45;
+      const each = t === v.extra ? 2 : 1;
+      if (c[t] >= 3) tai += each;
+      else if (c[t] === 2 && v.left[t] > 0) tai += each * (two ? 0.1 : 0.45);
       if (c[t] >= 2) honors = true;
     }
     for (const m of melds) {
-      if (MJ.isHonor(m.tiles[0])) { tai += 1; honors = true; }
+      if (MJ.isHonor(m.tiles[0])) { tai += idx(m.tiles[0]) === v.extra ? 2 : 1; honors = true; }
       if (m.type === 'kong') tai += m.concealed ? 2 : 1;
     }
     if (!two && melds.every((m) => m.concealed)) tai += 0.6;  // 還有機會門清(哩咕哩咕不另外算)
