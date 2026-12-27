@@ -33,7 +33,7 @@
   };
   const rulesOf = (c) => {
     const house = MJ.houseOf(c.house), extra = MJ.HOUSE.filter((x) => house[x.id]).map((x) => x.name).join('、');
-    return (c.rule === 'swap' ? '換三張' : '十六張') + ' · ' + (c.len === 'game' ? '一將' : '一圈') + ' · 底 ' + c.stake.replace('/', '、台 ') + (extra ? '\n加玩 ' + extra : '');
+    return (c.rule === 'swap' ? '換三張' : '十六張') + ' · ' + window.MJMatch.lengthOf(c).name + ' · 底 ' + c.stake.replace('/', '、台 ') + (extra ? '\n加玩 ' + extra : '');
   };
   function renderRoom() {
     let o = $('#room'); if (!o) { o = el('div'); o.id = 'room'; document.body.appendChild(o); }

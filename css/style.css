@@ -257,6 +257,7 @@ body {
 }
 #lobby .seg button {
   background: #14110b; border: 1px solid rgba(212,175,55,.28); color: #b7a679; border-radius: 6px;
+  padding-inline: 2px; font-size: clamp(10px, 1.75vw, 13px); white-space: nowrap;
 }
 #lobby .seg button.on {
   background: linear-gradient(180deg, #e83049, var(--blood)); color: #fff; border-color: transparent;
@@ -532,7 +533,7 @@ body {
   #lobby .tagline { font-size: 24px; }
   #lobby .lobby-card { width: min(920px, 92vw); gap: 26px; padding: 26px; }
   #lobby .lob-col { gap: 14px; }
-  #lobby .seg button { min-height: 46px; padding: 10px 6px; font-size: 16px; }
+  #lobby .seg button { min-height: 46px; padding: 10px 2px; font-size: 16px; }
   #lobby .btn { min-height: 56px; padding: 12px 16px; font-size: 19px; }
   #lobby .field { min-height: 56px; }
   #lobby .field input { font-size: 19px; }

@@ -5,6 +5,6 @@
   "type": "commonjs",
   "description": "台灣十六張麻將:完整開局流程、三種電腦玩家、房號連線(手牌加密)",
   "scripts": {
-    "test": "node test/scoring.js && node test/claims.js && node test/session.js && node test/ai.js 60 && node test/stress.js 2000 5 && node test/net.js && node test/online.js"
+    "test": "node test/scoring.js && node test/claims.js && node test/match.js && node test/session.js && node test/ai.js 60 && node test/stress.js 2000 5 && node test/net.js && node test/online.js"
   }
 }

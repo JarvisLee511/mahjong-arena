@@ -2,7 +2,7 @@
    一場牌的帳(分數、莊家、連莊、圈風、戰績)+ 給某個座位看的畫面資料 + 電腦代打。
    單機和連線共用同一套,不碰畫面(node 可以直接測)。
    state = { scores[4], dealerIndex, streak, roundWind, dealerPasses, stats[4], firstHand, east(抓到東風的座位) }
-   cfg   = { len:'round'|'game', stake:'底/台' }
+   cfg   = { len:'round'|'game'|'dragon', stake:'底/台' }
    ============================================================ */
 (function (root) {
   'use strict';
@@ -10,13 +10,20 @@
   const MJ = node ? require('./engine.js') : root.MJ;
   const MAX_STREAK = (node ? require('./game.js') : root.MJGame).MAX_STREAK;
 
-  const target = (cfg) => (cfg.len === 'game' ? 16 : 4);          // 一將換 16 次莊、一圈換 4 次
+  // 打多久。passes = 一共換幾次莊(四個人輪完是一圈),note = 大廳的說明
+  const LENGTHS = {
+    round: { passes: 4, name: '一圈', note: '每個人做一次莊,最少打 4 局。' },
+    game: { passes: 16, name: '一雀', note: '東、南、西、北四圈,最少打 16 局。' },
+    dragon: { passes: 28, name: '一雀加中發白圈', note: '北風圈打完,接著打中圈、發圈、白圈,一共七圈,最少打 28 局。' },
+  };
+  const lengthOf = (cfg) => LENGTHS[cfg.len] || LENGTHS.round, target = (cfg) => lengthOf(cfg).passes;
   const stake = (cfg) => {
     const [base, per] = String(cfg.stake || '30/10').split('/').map(Number);
     return { base: base || 30, per: per || 10 };
   };
-  // 換過幾次莊 → 現在是什麼風圈
-  const windAt = (passes) => MJ.SEAT_WIND[Math.min(3, Math.floor(passes / 4))];
+  // 現在是哪一圈,用那張字牌當代號。中、發、白圈是加打的,算台跟前面四圈一樣
+  const ROUNDS = { z1: '東風圈', z2: '南風圈', z3: '西風圈', z4: '北風圈', z5: '中圈', z6: '發圈', z7: '白圈' };
+  const windAt = (passes) => Object.keys(ROUNDS)[Math.min(6, Math.floor(passes / 4))];          // 換過幾次莊 → 哪一圈
 
   function create(dealerIndex, east) {
     return {
@@ -46,15 +53,15 @@
 
   const ranking = (state, names) => nicknames(state.stats, state.scores, names).map((q, p) => ({ name: q.name, tag: q.tag, score: state.scores[p] })).sort((a, b) => b.score - a.score);
   function progress(state, cfg) {
-    const WIND = { z1: '東', z2: '南', z3: '西', z4: '北' }, n = target(cfg);
-    return (cfg.len === 'game' ? '一將' : '一圈') + ' · ' + WIND[state.roundWind] + '風圈 · 換過 ' + Math.min(state.dealerPasses, n) + '/' + n + ' 莊';
+    const n = target(cfg);
+    return lengthOf(cfg).name + ' · ' + ROUNDS[state.roundWind] + ' · 換過 ' + Math.min(state.dealerPasses, n) + '/' + n + ' 莊';
   }
   // 存檔讀回來:缺的欄位補上預設值(舊版存檔沒有 stats / firstHand)
   function restore(raw) {
     const s = create(0), r = raw || {};
     if (Array.isArray(r.scores) && r.scores.length === 4) s.scores = r.scores.map((n) => Number(n) || 0);
     s.dealerIndex = (r.dealerIndex | 0) & 3; s.streak = Math.max(0, r.streak | 0); s.dealerPasses = Math.max(0, r.dealerPasses | 0);
-    s.roundWind = MJ.SEAT_WIND.includes(r.roundWind) ? r.roundWind : 'z1';
+    s.roundWind = ROUNDS[r.roundWind] ? r.roundWind : 'z1';
     const stats = r.stats || r.sessionStats;
     if (Array.isArray(stats) && stats.length === 4) s.stats = stats.map((x) => ({ hu: (x && x.hu) | 0, tsumo: (x && x.tsumo) | 0, dealIn: (x && x.dealIn) | 0 }));
     s.firstHand = !!r.firstHand; s.east = (r.east | 0) & 3;
@@ -128,7 +135,7 @@
     G.selectSwap(seat, pick);
   }
 
-  const API = { create, restore, settle, over, target, stake, windAt, ranking, progress, view, maskMelds, nicknames, botAct, botClaim, botSwap };
+  const API = { LENGTHS, ROUNDS, lengthOf, create, restore, settle, over, target, stake, windAt, ranking, progress, view, maskMelds, nicknames, botAct, botClaim, botSwap };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   root.MJMatch = API;
 })(typeof window !== 'undefined' ? window : globalThis);

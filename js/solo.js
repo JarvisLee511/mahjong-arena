@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const $ = (s) => document.querySelector(s);
-  const V = window.MJView, SOUND = window.MJSound, Session = window.MJSession, Chars = window.MJChars, MJ = window.MJ;
+  const V = window.MJView, SOUND = window.MJSound, Session = window.MJSession, Chars = window.MJChars, MJ = window.MJ, LENGTHS = window.MJMatch.LENGTHS;
 
   const PEOPLE = ['你', '阿明', '秀蓮', '土豆伯'];
   const cfg = Object.assign({ rule: 'std', lvl: 'normal', len: 'round', stake: '30/10' }, V.prefs.table);      // 大廳選的;開桌時複製一份,打到完都不變
@@ -63,13 +63,14 @@
   // ============================================================
   //  大廳
   // ============================================================
-  function seg(id, key) {
+  const explain = (text) => { $('#lobbyHint').textContent = text; };
+  function seg(id, key, about) {                     // about:選了之後在下面說明
     const wrap = $('#' + id), mark = () => [...wrap.children].forEach((b) => { const on = b.dataset[key] === cfg[key]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     if (![...wrap.children].some((b) => b.dataset[key] === cfg[key])) cfg[key] = wrap.children[0].dataset[key];
-    wrap.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; cfg[key] = b.dataset[key]; V.setPref('table', Object.assign({}, cfg)); mark(); });
+    wrap.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; cfg[key] = b.dataset[key]; V.setPref('table', Object.assign({}, cfg)); mark(); if (about) explain(about(cfg[key])); });
     mark();
   }
-  seg('ruleSeg', 'rule'); seg('lvlSeg', 'lvl'); seg('lenSeg', 'len'); seg('stakeSeg', 'stake');
+  seg('ruleSeg', 'rule'); seg('lvlSeg', 'lvl'); seg('lenSeg', 'len', (id) => LENGTHS[id].name + ':' + LENGTHS[id].note); seg('stakeSeg', 'stake');
   // 加玩的規則:一條一條開關,按了就在下面說明
   (function () {
     const wrap = $('#houseSeg'), mark = () => wrap.querySelectorAll('button').forEach((b) => { const on = cfg.house[b.dataset.house]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -78,7 +79,7 @@
       const rule = MJ.HOUSE.find((x) => x.id === b.dataset.house), on = !cfg.house[rule.id];
       cfg.house = Object.assign({}, cfg.house, { [rule.id]: on });
       V.setPref('table', Object.assign({}, cfg)); mark();
-      $('#lobbyHint').textContent = (on ? '開了「' : '關掉「') + rule.name + '」:' + rule.note;
+      explain((on ? '開了「' : '關掉「') + rule.name + '」:' + rule.note);
     });
     mark();
   })();

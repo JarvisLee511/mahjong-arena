@@ -316,6 +316,20 @@ test('沒開的時候,等待室不會多出加玩的字,畫面資料寫明都沒
   await run(3e6, () => over(r.host) && settled(r)); assert.deepEqual(copy(r.guests[0].view.house), MJ.houseOf()); assert.equal(r.guests[0].view.result.times || 1, 1);
 });
 
+test('一雀加中發白圈:等待室看得到,三邊的圈一直一樣,白圈打完才散場', async () => {
+  const r = await room({ cfg: { len: 'dragon' }, hands: 999 }), seen = r.guests.map(() => []);
+  for (const g of r.guests) assert.ok(g.made.some((e) => e.textContent === '十六張 · 一雀加中發白圈 · 底 30、台 10'), '等待室要寫出打多久');
+  for (let hand = 0; hand < 400; hand++) {
+    const n = r.host.hands; await run(3e6, () => over(r.host) && r.host.hands > n && settled(r)); assert.ok(over(r.host) && settled(r), '第 ' + hand + ' 局有人卡住');
+    r.guests.forEach((g, i) => { assert.equal(g.view.roundWind, r.host.view.roundWind); assert.equal(g.view.progress, r.host.view.progress); assert.equal(g.view.roundOver, r.host.view.roundOver); if (seen[i].at(-1) !== g.view.roundWind) seen[i].push(g.view.roundWind); });
+    if (r.host.view.roundOver) break;
+    await run(1000, () => !over(r.host));
+  }
+  assert.ok(r.host.view.roundOver && r.guests.every((g) => g.view.ranking.length === 4)); assert.match(r.guests[0].view.progress, /白圈 · 換過 28\/28 莊/);
+  for (const list of seen) assert.deepEqual(list, ['z1', 'z2', 'z3', 'z4', 'z5', 'z6', 'z7']);
+  assert.equal(scores(r.guests[0].view), scores(r.host.view));
+});
+
 test('真人遲遲不決定要不要吃碰胡:時間到由電腦決定,牌局不會停住', async () => {
   let checked = 0;
   for (let i = 0; i < 30; i++) {
